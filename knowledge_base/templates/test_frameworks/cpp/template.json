@@ -1,0 +1,255 @@
+{
+  "template": "test_framework_cpp",
+  "language": "cpp",
+  "version": "1",
+  "description": "C++ test framework stacks: Catch2 v3 with CMake/CTest, and a dependency-free header framework for g++/make-only projects",
+  "variants": [
+    {
+      "variant": "standard",
+      "name": "C++17: Catch2 v3 + CMake/CTest",
+      "unit_framework": "Catch2 v3 (TEST_CASE, SECTION, GENERATE, matchers)",
+      "bdd_framework": "Catch2 BDD macros (SCENARIO / GIVEN / WHEN / THEN), compiled into a separate bdd_tests executable",
+      "mocking": "Hand-written fakes behind small interfaces (constructor injection); add trompeloeil or GoogleMock if interaction-heavy mocks are needed",
+      "coverage": "gcov/lcov via the {{PROJECT}}_COVERAGE CMake option (--coverage)",
+      "runner": "CTest (catch_discover_tests registers each test case)",
+      "requirements": "CMake >= 3.20, a C++17 compiler (g++ >= 9 or clang >= 10), git and network access at configure time (FetchContent downloads Catch2 v3.7.1); gcovr for coverage summaries",
+      "install_cmd": "cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug",
+      "test_cmd": "cmake --build build -j && ctest --test-dir build --output-on-failure --no-tests=error",
+      "bdd_cmd": "cmake --build build -j && ctest --test-dir build --output-on-failure --no-tests=error -R '^bdd:'",
+      "coverage_cmd": "cmake -S . -B build-cov -D{{PROJECT}}_COVERAGE=ON && cmake --build build-cov -j && ctest --test-dir build-cov && gcovr -r . --exclude build-cov",
+      "when_to_use": "New or CMake-based C++ projects that can download dependencies at configure time.",
+      "alternatives": "GoogleTest + GoogleMock (FetchContent https://github.com/google/googletest, gtest_discover_tests) when rich mocking matters more than BDD-style output; doctest for very fast compile times.",
+      "notes": "Production code is built once as a library that both the application and the tests link, so tests exercise exactly what ships.",
+      "files": {
+        "CMakeLists.txt": {
+          "order": 1,
+          "kind": "config",
+          "purpose": "Builds the {{project}}_core library, fetches Catch2 v3.7.1, and registers unit_tests and bdd_tests with CTest."
+        },
+        "src/calculator.h": {
+          "order": 2,
+          "kind": "example",
+          "purpose": "Example production code (interface). Replace with your own."
+        },
+        "src/calculator.cpp": {
+          "order": 3,
+          "kind": "example",
+          "purpose": "Example production code (implementation)."
+        },
+        "tests/support/temp_dir.h": {
+          "order": 4,
+          "kind": "support",
+          "purpose": "RAII temporary directory for tests that touch the file system."
+        },
+        "tests/unit/test_calculator.cpp": {
+          "order": 5,
+          "kind": "unit",
+          "purpose": "Unit tests: TEST_CASE, SECTION, GENERATE tables, floating-point matchers, exception checks, file isolation."
+        },
+        "tests/bdd/calculator_scenarios.cpp": {
+          "order": 6,
+          "kind": "bdd-steps",
+          "purpose": "BDD-style scenarios with SCENARIO/GIVEN/WHEN/THEN."
+        }
+      },
+      "steps": [
+        {
+          "title": "Configure",
+          "detail": "Configure a debug build. The first configure downloads Catch2 (pinned tag v3.7.1).",
+          "verify_cmd": "cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug"
+        },
+        {
+          "title": "Build and run all tests",
+          "detail": "Build and run CTest. --no-tests=error makes an empty test list fail instead of passing.",
+          "verify_cmd": "cmake --build build -j && ctest --test-dir build --output-on-failure --no-tests=error"
+        },
+        {
+          "title": "Add tests next to the code they cover",
+          "detail": "Add tests/unit/test_<component>.cpp files to the unit_tests executable in CMakeLists.txt (or glob them). catch_discover_tests registers every TEST_CASE with CTest.",
+          "verify_cmd": "ctest --test-dir build -N"
+        },
+        {
+          "title": "Write scenarios for behaviour",
+          "detail": "Use SCENARIO/GIVEN/WHEN/THEN in tests/bdd/. Each WHEN branch reruns its GIVEN block, so setup stays independent.",
+          "verify_cmd": "ctest --test-dir build -R '^bdd:' --output-on-failure"
+        },
+        {
+          "title": "Enable warnings and sanitizers in CI",
+          "detail": "Build CI with -Wall -Wextra -Werror and -fsanitize=address,undefined (CMAKE_CXX_FLAGS) so memory errors fail tests instead of passing silently.",
+          "verify_cmd": "cmake -S . -B build-asan -DCMAKE_CXX_FLAGS='-fsanitize=address,undefined -fno-omit-frame-pointer' && cmake --build build-asan -j && ctest --test-dir build-asan --output-on-failure"
+        },
+        {
+          "title": "Measure coverage",
+          "detail": "Configure with -D{{PROJECT}}_COVERAGE=ON and summarise with gcovr or lcov.",
+          "verify_cmd": "cmake -S . -B build-cov -D{{PROJECT}}_COVERAGE=ON && cmake --build build-cov -j && ctest --test-dir build-cov"
+        }
+      ],
+      "verify": {
+        "requires": [
+          "cmake",
+          "g++",
+          "git"
+        ],
+        "break": {
+          "file": "tests/unit/test_calculator.cpp",
+          "append": "\nTEST_CASE(\"deliberately failing\", \"[verify]\") { REQUIRE(1 == 2); }\n"
+        },
+        "checks": [
+          "bdd_cmd",
+          "coverage_cmd"
+        ],
+        "check_requires": {
+          "coverage_cmd": [
+            "gcovr"
+          ]
+        }
+      }
+    },
+    {
+      "variant": "minimal",
+      "name": "C++17: dependency-free header framework + make",
+      "unit_framework": "tests/test_framework.h (TEST_CASE, CHECK/REQUIRE, CHECK_EQ/REQUIRE_EQ, REQUIRE_THROWS_AS)",
+      "bdd_framework": "SCENARIO with GIVEN/WHEN/THEN step markers from the same header (the step trail is printed when a scenario fails)",
+      "mocking": "Hand-written fakes behind small interfaces (constructor injection)",
+      "coverage": "gcov (make coverage)",
+      "runner": "make test (the test binary exits 1 when a test fails or when no test ran)",
+      "requirements": "g++ (C++17) and make only; no network",
+      "install_cmd": "",
+      "test_cmd": "make test",
+      "bdd_cmd": "make test ARGS=scenario",
+      "coverage_cmd": "make coverage",
+      "when_to_use": "Projects restricted to g++/make (for example under SDD tool restrictions such as quanta_tissu's) or without network access.",
+      "alternatives": "Move to the standard variant (Catch2) when the project can take a dependency.",
+      "notes": "Same shape as quanta_tissu's tests/db/test_framework.h, plus a non-zero exit status and an empty-run check.",
+      "files": {
+        "Makefile": {
+          "order": 1,
+          "kind": "runner",
+          "purpose": "make test / make coverage / make clean."
+        },
+        "src/calculator.h": {
+          "order": 2,
+          "kind": "example",
+          "purpose": "Example production code (interface). Replace with your own."
+        },
+        "src/calculator.cpp": {
+          "order": 3,
+          "kind": "example",
+          "purpose": "Example production code (implementation)."
+        },
+        "tests/test_framework.h": {
+          "order": 4,
+          "kind": "support",
+          "purpose": "The header-only framework: registration, assertions, scenario steps, runner and exit status."
+        },
+        "tests/test_calculator.cpp": {
+          "order": 5,
+          "kind": "unit",
+          "purpose": "Unit tests and a scenario; defines main() with TEST_FRAMEWORK_MAIN."
+        }
+      },
+      "steps": [
+        {
+          "title": "Run the tests",
+          "detail": "make test builds tests/*.cpp with src/*.cpp and runs them.",
+          "verify_cmd": "make test"
+        },
+        {
+          "title": "Add test files",
+          "detail": "Any tests/*.cpp file is compiled in. Keep TEST_FRAMEWORK_MAIN in exactly one file.",
+          "verify_cmd": "make test"
+        },
+        {
+          "title": "Run a subset",
+          "detail": "Pass name substrings: make test ARGS=divide.",
+          "verify_cmd": "make test ARGS=divide"
+        }
+      ],
+      "verify": {
+        "requires": [
+          "g++",
+          "make"
+        ],
+        "break": {
+          "file": "tests/test_calculator.cpp",
+          "replace": [
+            "TEST_FRAMEWORK_MAIN",
+            "TEST_CASE(deliberately_failing) { REQUIRE(1 == 2); }\n\nTEST_FRAMEWORK_MAIN"
+          ]
+        },
+        "checks": [
+          "bdd_cmd",
+          "coverage_cmd"
+        ],
+        "check_requires": {
+          "coverage_cmd": [
+            "gcov"
+          ]
+        }
+      }
+    }
+  ],
+  "entries": [
+    {
+      "key": "cpp-ctest-no-tests",
+      "kind": "rule",
+      "priority": 9,
+      "title": "Run ctest with --no-tests=error",
+      "body": "By default ctest reports success when it finds no tests (for example when a test executable is not registered or failed to build into the test list). Pass --no-tests=error, and register every test executable with catch_discover_tests (or gtest_discover_tests).",
+      "tags": [
+        "testing",
+        "cpp",
+        "ctest"
+      ]
+    },
+    {
+      "key": "cpp-test-the-shipped-library",
+      "kind": "guideline",
+      "priority": 6,
+      "title": "Link tests against the same library the application uses",
+      "body": "Build production sources once as a library target and link both the application and the test executables to it. Recompiling sources into tests with other flags tests something that does not ship.",
+      "tags": [
+        "testing",
+        "cpp",
+        "cmake"
+      ]
+    },
+    {
+      "key": "cpp-sanitizers",
+      "kind": "guideline",
+      "priority": 6,
+      "title": "Run the C++ tests under AddressSanitizer and UBSan in CI",
+      "body": "Memory errors and undefined behaviour often let tests pass by accident. Build a CI configuration with -fsanitize=address,undefined -fno-omit-frame-pointer and run the whole suite in it.",
+      "tags": [
+        "testing",
+        "cpp",
+        "sanitizers"
+      ]
+    },
+    {
+      "key": "cpp-catch2-sections",
+      "kind": "guideline",
+      "priority": 5,
+      "title": "Share setup with SECTION or GIVEN blocks, not globals",
+      "body": "Catch2 reruns a TEST_CASE or SCENARIO from the top for every leaf SECTION/WHEN, so each path gets fresh setup. Avoid static or global state in tests; it survives between runs of the same test case.",
+      "tags": [
+        "testing",
+        "cpp",
+        "catch2"
+      ]
+    },
+    {
+      "key": "cpp-pin-fetchcontent",
+      "kind": "guideline",
+      "priority": 5,
+      "title": "Pin FetchContent dependencies to a release tag",
+      "body": "Use GIT_TAG with a release tag (v3.7.1), never a branch, so every configure gets the same test framework. Use the 'minimal' variant where configure-time downloads are not allowed.",
+      "tags": [
+        "testing",
+        "cpp",
+        "cmake",
+        "dependencies"
+      ]
+    }
+  ]
+}

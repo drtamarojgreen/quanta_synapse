@@ -1,0 +1,123 @@
+{
+  "projects": [
+    {
+      "name": "quanta_synapse",
+      "repository": "https://github.com/drtamarojgreen/quanta_synapse",
+      "description": "C++ and Python connector linking the Quanta projects; hosts the agent knowledge base interfaces.",
+      "languages": ["python", "cpp"],
+      "build_cmd": "make -C cpp",
+      "test_cmd": "cd python && python3 run_tests.py && cd .. && scripts/test_knowledge_base.sh && tests/scenarios/run_all.sh && make -C tests/sorrel/sdd run",
+      "notes": "Python code uses only the standard library. Knowledge base server is managed with scripts/kb_server.sh. SDD cards in tests/sorrel/sdd (restrictions in sdd_restrictions.md)."
+    },
+    {
+      "name": "quanta_tissu",
+      "repository": "https://github.com/drtamarojgreen/quanta_tissu",
+      "description": "QuantaTissu ecosystem: TissLM language model, TissDB C++ NoSQL database, TissLang and tooling.",
+      "languages": ["cpp", "python"],
+      "build_cmd": "make -C tissdb",
+      "test_cmd": "make -C tissdb test",
+      "notes": "TissDB binary is built at tissdb/build/tissdb and listens on port 9876 by default."
+    }
+  ],
+  "entries": [
+    {
+      "id": "seed-instruction-consult-kb",
+      "kind": "instruction",
+      "title": "Read the knowledge base briefing before starting a task",
+      "body": "Run `python3 -m quanta_synapse.knowledge_base briefing <project>` (or KnowledgeBase.format_briefing / formatBriefing in C++) and follow every rule it lists. Rules outrank guidelines; guidelines outrank suggestions.",
+      "scope": "global",
+      "tags": ["knowledge-base", "workflow"],
+      "priority": 10
+    },
+    {
+      "id": "seed-instruction-record-task",
+      "kind": "instruction",
+      "title": "Record every completed task in the knowledge base",
+      "body": "When a task ends (success, partial, failed or abandoned), call record_task with the project, a one-paragraph summary, files changed, commands that mattered, and lessons learned. Failed and abandoned tasks are as valuable as successes.",
+      "scope": "global",
+      "tags": ["knowledge-base", "workflow"],
+      "priority": 9
+    },
+    {
+      "id": "seed-rule-no-secrets",
+      "kind": "rule",
+      "title": "Never store secrets in the knowledge base",
+      "body": "Do not record passwords, API keys, tokens, private keys or personal data in any entry or task record. The knowledge base is shared between all agents.",
+      "scope": "global",
+      "tags": ["security", "knowledge-base"],
+      "priority": 10
+    },
+    {
+      "id": "seed-rule-verify-before-done",
+      "kind": "rule",
+      "title": "Verify changes before reporting a task as successful",
+      "body": "Build the project and run its tests (see the project's test command) before recording outcome=success. If tests could not be run, record outcome=partial and say why.",
+      "scope": "global",
+      "tags": ["testing", "workflow"],
+      "priority": 9
+    },
+    {
+      "id": "seed-guideline-lessons-actionable",
+      "kind": "guideline",
+      "title": "Write lessons as short, actionable statements",
+      "body": "A good lesson tells the next agent what to do or avoid, e.g. 'Run make clean after changing tissdb headers; the Makefile has no header dependencies.' Avoid narrative.",
+      "scope": "global",
+      "tags": ["knowledge-base", "writing"],
+      "priority": 6
+    },
+    {
+      "id": "seed-guideline-no-duplicates",
+      "kind": "guideline",
+      "title": "Update or deprecate existing entries instead of adding duplicates",
+      "body": "Search with find_entries(text=...) first. If an entry is wrong or outdated, deprecate it with superseded_by pointing to the replacement so history is kept.",
+      "scope": "global",
+      "tags": ["knowledge-base"],
+      "priority": 6
+    },
+    {
+      "id": "seed-suggestion-promote-lessons",
+      "kind": "suggestion",
+      "title": "Promote recurring lessons into guidelines or rules",
+      "body": "When the same lesson appears in several task records, add a guideline (or a rule if ignoring it breaks things) and reference the tasks it came from.",
+      "scope": "global",
+      "tags": ["knowledge-base"],
+      "priority": 4
+    },
+    {
+      "id": "seed-rule-tissdb-no-missing-collections",
+      "kind": "rule",
+      "title": "Never write to a TissDB collection that does not exist",
+      "body": "Unpatched TissDB appends the write to its WAL before checking that the collection exists; the request fails with HTTP 500 and every later start fails WAL replay ('Collection not found'). Create collections first; the knowledge base clients enforce this. Fixed by quanta/quanta_tissu-robustness-and-test-tooling.patch, which is not upstream yet; a patched server accepts --bind (tissdb --help | grep -- --bind). Until every server you use has it, keep following this.",
+      "scope": "quanta_tissu",
+      "tags": ["data-loss", "tissdb", "tissdb-version", "wal"],
+      "priority": 9
+    },
+    {
+      "id": "seed-rule-tissdb-no-indexes",
+      "kind": "rule",
+      "title": "Do not create TissDB indexes on databases that must survive a restart",
+      "body": "On unpatched TissDB, after POST /<db>/<collection>/_index the server fails to start ('Failed to parse manifest file: map::at') once any document has been written. The knowledge base uses full scans. Fixed by quanta/quanta_tissu-robustness-and-test-tooling.patch, which is not upstream yet; a patched server accepts --bind (tissdb --help | grep -- --bind). Until every server you use has it, keep following this.",
+      "scope": "quanta_tissu",
+      "tags": ["indexes", "tissdb", "tissdb-version"],
+      "priority": 9
+    },
+    {
+      "id": "seed-guideline-tissql-limits",
+      "kind": "guideline",
+      "title": "Know the TissQL-over-HTTP limitations",
+      "body": "Unpatched TissDB over HTTP ignores 'params' and LIMIT, runs only the first statement, rejects -- comments and stores an INSERT _id as a plain field; the patch (quanta/quanta_tissu-robustness-and-test-tooling.patch, not upstream yet) fixes all of these. Either way: inline literals use single quotes ('' escapes a quote); LIKE is case-sensitive and '_' is a single-character wildcard; '>=' on strings does not compare lexically. ORDER BY, AND/OR and parentheses work. Filter exactly on the client side.",
+      "scope": "quanta_tissu",
+      "tags": ["tissdb", "tissdb-version", "tissql"],
+      "priority": 7
+    },
+    {
+      "id": "seed-guideline-synapse-stdlib",
+      "kind": "guideline",
+      "title": "Keep quanta_synapse Python code dependency-free",
+      "body": "The Python package uses only the standard library and a small custom test harness (python/run_tests.py). Do not add pip dependencies without discussion.",
+      "scope": "quanta_synapse",
+      "tags": ["python", "dependencies"],
+      "priority": 6
+    }
+  ]
+}

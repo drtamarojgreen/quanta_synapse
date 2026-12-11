@@ -6,6 +6,10 @@ import sys
 # packages, which are located in the same directory.
 from tests.test_unit import run_unit_tests
 from tests.test_bdd import run_bdd_tests
+from tests.test_knowledge_base import run_kb_tests
+from tests.test_documents_and_budget import run_document_budget_tests
+from tests.test_timers_and_sdd import run_timer_sdd_tests
+from tests.test_cli import run_cli_tests
 
 def main():
     """
@@ -23,11 +27,27 @@ def main():
     # Run BDD tests
     bdd_tests_passed = run_bdd_tests()
 
+    print("\n" + "="*30 + "\n") # Spacer
+
+    # Run knowledge base tests (integration tests need QS_KB_TEST_PORT)
+    kb_tests_passed = run_kb_tests()
+
+    print("\n" + "="*30 + "\n") # Spacer
+
+    # Run OpenDocument and task budgeting tests
+    kb_tests_passed = run_document_budget_tests() and kb_tests_passed
+
+    print("\n" + "="*30 + "\n") # Spacer
+
+    # Run task timer and SDD tooling tests
+    kb_tests_passed = run_timer_sdd_tests() and kb_tests_passed
+    kb_tests_passed = run_cli_tests() and kb_tests_passed
+
     print("\n=========================")
     print("= Test Suite Complete   =")
     print("=========================")
 
-    if unit_tests_passed and bdd_tests_passed:
+    if unit_tests_passed and bdd_tests_passed and kb_tests_passed:
         print("\nSUCCESS: All tests passed!")
         sys.exit(0)
     else:

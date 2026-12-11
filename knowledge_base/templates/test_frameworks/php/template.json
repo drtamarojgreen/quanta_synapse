@@ -1,0 +1,163 @@
+{
+  "template": "test_framework_php",
+  "language": "php",
+  "version": "1",
+  "description": "PHP test framework stack: PHPUnit 11, Behat (strict) and Composer scripts",
+  "variants": [
+    {
+      "variant": "standard",
+      "name": "PHP 8.2+: PHPUnit 11 + Behat",
+      "unit_framework": "PHPUnit 11 (attributes #[Test], #[DataProvider]; random execution order; fail on risky and warnings)",
+      "bdd_framework": "Behat 3 with Turnip-style step patterns in docblock annotations; run with --strict",
+      "mocking": "PHPUnit test doubles (createMock, expects/willReturn) for injected interfaces",
+      "coverage": "PHPUnit --coverage-text with Xdebug (XDEBUG_MODE=coverage) or PCOV",
+      "runner": "composer test (runs PHPUnit, then Behat)",
+      "requirements": "PHP >= 8.2 with dom, json, mbstring, xml and xmlwriter extensions; Composer 2; Xdebug or PCOV for coverage",
+      "install_cmd": "composer install --no-interaction --no-progress",
+      "test_cmd": "composer test",
+      "bdd_cmd": "composer test:bdd",
+      "coverage_cmd": "composer coverage",
+      "when_to_use": "PHP libraries and applications using Composer.",
+      "alternatives": "Pest (built on PHPUnit) for a terser syntax; Mockery for richer mocks.",
+      "notes": "Not executed when this template was written (no PHP toolchain was available); the APIs used are long-stable PHPUnit 10/11 and Behat 3 features. Run the verification step before relying on it.",
+      "files": {
+        "composer.json": {
+          "order": 1,
+          "kind": "config",
+          "purpose": "Dev dependencies, PSR-4 autoloading for src/ and tests/, and the test scripts."
+        },
+        "phpunit.xml": {
+          "order": 2,
+          "kind": "config",
+          "purpose": "Unit test suite, random order, strictness flags and coverage source."
+        },
+        "behat.yml": {
+          "order": 3,
+          "kind": "config",
+          "purpose": "Behat suite: features/ with FeatureContext."
+        },
+        "src/Clock.php": {
+          "order": 4,
+          "kind": "example",
+          "purpose": "Injected dependency interface."
+        },
+        "src/DivisionByZero.php": {
+          "order": 5,
+          "kind": "example",
+          "purpose": "Example exception."
+        },
+        "src/Calculator.php": {
+          "order": 6,
+          "kind": "example",
+          "purpose": "Example production code."
+        },
+        "tests/Unit/CalculatorTest.php": {
+          "order": 7,
+          "kind": "unit",
+          "purpose": "Unit tests: attributes, data provider, exceptions, mocks, temporary directory."
+        },
+        "features/calculator.feature": {
+          "order": 8,
+          "kind": "bdd-feature",
+          "purpose": "Gherkin scenarios including a Scenario Outline."
+        },
+        "features/bootstrap/FeatureContext.php": {
+          "order": 9,
+          "kind": "bdd-steps",
+          "purpose": "Behat step definitions; asserts with PHPUnit's Assert."
+        }
+      },
+      "steps": [
+        {
+          "title": "Install dependencies",
+          "detail": "Commit composer.lock so every run uses the same versions.",
+          "verify_cmd": "composer install"
+        },
+        {
+          "title": "Run all tests",
+          "detail": "composer test runs PHPUnit, then Behat with --strict; it stops at the first failing suite and exits non-zero.",
+          "verify_cmd": "composer test"
+        },
+        {
+          "title": "Add unit tests",
+          "detail": "Add tests/Unit/<Name>Test.php classes in the {{Project}}\\Tests\\Unit namespace. Data providers must be public static methods.",
+          "verify_cmd": "composer test:unit"
+        },
+        {
+          "title": "Add features",
+          "detail": "Add .feature files under features/ and step methods to FeatureContext (or more contexts listed in behat.yml).",
+          "verify_cmd": "composer test:bdd"
+        },
+        {
+          "title": "Measure coverage",
+          "detail": "Needs Xdebug or PCOV.",
+          "verify_cmd": "composer coverage"
+        }
+      ],
+      "verify": {
+        "requires": [
+          "php",
+          "composer"
+        ],
+        "break": {
+          "file": "features/calculator.feature",
+          "append": "\n  Scenario: Deliberately undefined\n    Given a step that has no definition\n"
+        },
+        "checks": [
+          "bdd_cmd"
+        ]
+      }
+    }
+  ],
+  "entries": [
+    {
+      "key": "php-behat-strict",
+      "kind": "rule",
+      "priority": 9,
+      "title": "Run Behat with --strict",
+      "body": "Without --strict, Behat exits 0 when steps are undefined or pending. The template's composer script passes it; keep it when adding other entry points.",
+      "tags": [
+        "testing",
+        "php",
+        "bdd",
+        "behat"
+      ]
+    },
+    {
+      "key": "php-static-providers",
+      "kind": "rule",
+      "priority": 7,
+      "title": "PHPUnit data providers must be public static",
+      "body": "Since PHPUnit 10, data provider methods must be public and static and are referenced with #[DataProvider('name')]. Docblock @dataProvider annotations are deprecated in PHPUnit 11.",
+      "tags": [
+        "testing",
+        "php",
+        "phpunit"
+      ]
+    },
+    {
+      "key": "php-strict-phpunit",
+      "kind": "guideline",
+      "priority": 6,
+      "title": "Make PHPUnit strict",
+      "body": "failOnRisky, failOnWarning, beStrictAboutOutputDuringTests and executionOrder=\"random\" in phpunit.xml turn tests without assertions, warnings, stray output and order dependencies into failures.",
+      "tags": [
+        "testing",
+        "php",
+        "phpunit"
+      ]
+    },
+    {
+      "key": "php-coverage-driver",
+      "kind": "guideline",
+      "priority": 5,
+      "title": "Install a coverage driver for coverage runs",
+      "body": "PHPUnit needs Xdebug (with XDEBUG_MODE=coverage) or PCOV to collect coverage. Without one it prints a warning and no coverage, and with failOnWarning the run fails.",
+      "tags": [
+        "testing",
+        "php",
+        "coverage"
+      ]
+    }
+  ]
+}

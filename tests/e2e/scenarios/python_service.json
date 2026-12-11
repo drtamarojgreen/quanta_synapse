@@ -1,0 +1,406 @@
+{
+ "name": "python_service",
+ "description": "Three agents build a pricing service; Alice and Bob read the knowledge base, Carol does not.",
+ "seed": 20261214,
+ "start": "2026-12-14T09:00:00Z",
+ "overhead_minutes": 3,
+ "project": {
+  "name": "sim_service",
+  "description": "Simulated pricing service",
+  "language": "python",
+  "variant": "stdlib",
+  "test_cmd": "python3 run_tests.py"
+ },
+ "templates": [
+  "testing/testing_kb.tissql",
+  "task_budgeting/task_budgeting.tissql",
+  "test_frameworks/test_framework_base.tissql",
+  "test_frameworks/test_framework_python.tissql"
+ ],
+ "repo_files": {
+  "src/sim_service/pricing.py": "\"\"\"Prices for the simulated service.\"\"\"\n\nfrom decimal import Decimal\n\n\ndef unit_price(sku):\n    # TODO: look prices up in the catalogue\n    return Decimal(\"9.99\")\n\n\ndef fetch_catalogue():\n    return \"http://catalogue.internal:8080/api/prices\"\n\n\ndef parse_quantity(text):\n    try:\n        return int(text)\n    except ValueError:\n        pass\n    return 0\n",
+  "tests/test_pricing.py": "import unittest\nfrom decimal import Decimal\n\nfrom sim_service import pricing\n\n\nclass PricingTest(unittest.TestCase):\n    def test_unit_price(self):\n        price = pricing.unit_price(\"A1\")\n        assert price\n\n    def test_parse_quantity(self):\n        self.assertEqual(pricing.parse_quantity(\"3\"), 3)\n"
+ },
+ "agents": [
+  {
+   "name": "alice",
+   "speed": 0.45,
+   "noise": 0.15,
+   "uses_kb": true
+  },
+  {
+   "name": "bob",
+   "speed": 1.3,
+   "noise": 0.15,
+   "uses_kb": true
+  },
+  {
+   "name": "carol",
+   "speed": 0.8,
+   "noise": 0.15,
+   "uses_kb": false
+  }
+ ],
+ "pitfalls": {
+  "float-money": {
+   "lesson": "Use Decimal, never float, for money: float rounding breaks totals and tax",
+   "penalty": 1.8,
+   "scope": "global"
+  },
+  "silent-except": {
+   "lesson": "In sim_service, reject invalid input with ValueError instead of returning a default",
+   "penalty": 1.5,
+   "scope": "sim_service"
+  }
+ },
+ "backlog": [
+  {
+   "id": "t01",
+   "title": "Add order totals",
+   "agent": "alice",
+   "size": "M",
+   "value": 9,
+   "urgency": 8,
+   "wait": 8,
+   "pitfall": "float-money",
+   "tags": [
+    "python",
+    "money"
+   ],
+   "edits": [
+    {
+     "file": "src/sim_service/pricing.py",
+     "append": "\n\ndef order_total(lines):\n    \"\"\"Exact total of (sku, quantity) lines.\"\"\"\n    return sum((Decimal(q) * unit_price(sku) for sku, q in lines), Decimal(\"0\"))\n"
+    },
+    {
+     "file": "tests/test_totals.py",
+     "append": "import unittest\nfrom decimal import Decimal\n\nfrom sim_service import pricing\n\n\nclass TotalsTest(unittest.TestCase):\n    def test_three_items(self):\n        self.assertEqual(pricing.order_total([(\"A1\", 3)]), Decimal(\"29.97\"))\n"
+    }
+   ]
+  },
+  {
+   "id": "t02",
+   "title": "Resolve the catalogue placeholder",
+   "agent": "bob",
+   "size": "S",
+   "value": 7,
+   "urgency": 7,
+   "sdd": true,
+   "sdd_expect_improves": "placeholder_score",
+   "edits": [
+    {
+     "file": "src/sim_service/pricing.py",
+     "old": "    # TODO: look prices up in the catalogue\n",
+     "new": "    # Every SKU has the list price until the catalogue service exists.\n"
+    }
+   ]
+  },
+  {
+   "id": "t03",
+   "title": "Add sales tax",
+   "agent": "carol",
+   "size": "M",
+   "value": 6,
+   "urgency": 6,
+   "wait": 5,
+   "pitfall": "float-money",
+   "tags": [
+    "python",
+    "money"
+   ],
+   "depends_on": [
+    "t01"
+   ],
+   "edits": [
+    {
+     "file": "src/sim_service/pricing.py",
+     "append": "\n\ndef with_tax(amount, rate):\n    \"\"\"Amount plus tax, rounded to the cent.\"\"\"\n    return (amount * (Decimal(\"1\") + Decimal(rate))).quantize(Decimal(\"0.01\"))\n"
+    },
+    {
+     "file": "tests/test_tax.py",
+     "append": "import unittest\nfrom decimal import Decimal\n\nfrom sim_service import pricing\n\n\nclass TaxTest(unittest.TestCase):\n    def test_rounds_to_the_cent(self):\n        self.assertEqual(pricing.with_tax(Decimal(\"9.99\"), \"0.0825\"), Decimal(\"10.81\"))\n"
+    }
+   ]
+  },
+  {
+   "id": "t04",
+   "title": "Add refunds",
+   "agent": "bob",
+   "size": "M",
+   "value": 6,
+   "urgency": 5,
+   "wait": 6,
+   "pitfall": "float-money",
+   "tags": [
+    "python",
+    "money"
+   ],
+   "depends_on": [
+    "t01"
+   ],
+   "edits": [
+    {
+     "file": "src/sim_service/pricing.py",
+     "append": "\n\ndef refund(total, returned):\n    \"\"\"What is paid back when `returned` of the total is returned.\"\"\"\n    return max(Decimal(\"0\"), Decimal(returned))\n"
+    },
+    {
+     "file": "tests/test_refunds.py",
+     "append": "import unittest\nfrom decimal import Decimal\n\nfrom sim_service import pricing\n\n\nclass RefundTest(unittest.TestCase):\n    def test_refund_is_not_negative(self):\n        self.assertEqual(pricing.refund(Decimal(\"10\"), \"-1\"), Decimal(\"0\"))\n"
+    }
+   ]
+  },
+  {
+   "id": "t05",
+   "title": "Strengthen the unit price test",
+   "agent": "alice",
+   "size": "S",
+   "value": 5,
+   "urgency": 5,
+   "sdd": true,
+   "sdd_expect_improves": "assertion_strength_score",
+   "edits": [
+    {
+     "file": "tests/test_pricing.py",
+     "old": "        assert price\n",
+     "new": "        self.assertEqual(price, Decimal(\"9.99\"))\n"
+    }
+   ]
+  },
+  {
+   "id": "t06",
+   "title": "Move the catalogue URL into configuration",
+   "agent": "alice",
+   "size": "S",
+   "value": 5,
+   "urgency": 4,
+   "sdd": true,
+   "sdd_expect_improves": "hardcoded_values_score",
+   "edits": [
+    {
+     "file": "src/sim_service/pricing.py",
+     "old": "def fetch_catalogue():\n    return \"http://catalogue.internal:8080/api/prices\"\n",
+     "new": "def fetch_catalogue():\n    import os\n    return os.environ[\"SIM_CATALOGUE_URL\"]\n"
+    }
+   ]
+  },
+  {
+   "id": "t07",
+   "title": "Reject invalid quantities",
+   "agent": "bob",
+   "size": "S",
+   "value": 7,
+   "urgency": 6,
+   "pitfall": "silent-except",
+   "tags": [
+    "python",
+    "errors"
+   ],
+   "sdd": true,
+   "sdd_expect_improves": "error_handling_score",
+   "edits": [
+    {
+     "file": "src/sim_service/pricing.py",
+     "old": "    except ValueError:\n        pass\n    return 0\n",
+     "new": "    except ValueError:\n        raise ValueError(f\"invalid quantity {text!r}\") from None\n"
+    },
+    {
+     "file": "tests/test_quantity.py",
+     "append": "import unittest\nfrom decimal import Decimal\n\nfrom sim_service import pricing\n\n\nclass QuantityTest(unittest.TestCase):\n    def test_rejects_words(self):\n        with self.assertRaises(ValueError):\n            pricing.parse_quantity(\"three\")\n"
+    }
+   ]
+  },
+  {
+   "id": "t08",
+   "title": "Parse discount codes",
+   "agent": "carol",
+   "size": "S",
+   "value": 4,
+   "urgency": 4,
+   "pitfall": "silent-except",
+   "tags": [
+    "python",
+    "errors"
+   ],
+   "depends_on": [
+    "t07"
+   ],
+   "edits": [
+    {
+     "file": "src/sim_service/pricing.py",
+     "append": "\n\ndef parse_discount(code):\n    \"\"\"Percentage from a code such as SAVE15.\"\"\"\n    if not code.startswith(\"SAVE\") or not code[4:].isdigit():\n        raise ValueError(f\"invalid discount code {code!r}\")\n    return Decimal(code[4:]) / Decimal(\"100\")\n"
+    },
+    {
+     "file": "tests/test_discount.py",
+     "append": "import unittest\nfrom decimal import Decimal\n\nfrom sim_service import pricing\n\n\nclass DiscountTest(unittest.TestCase):\n    def test_save15(self):\n        self.assertEqual(pricing.parse_discount(\"SAVE15\"), Decimal(\"0.15\"))\n"
+    }
+   ]
+  },
+  {
+   "id": "t09",
+   "title": "Parse SKU lists",
+   "agent": "alice",
+   "size": "M",
+   "value": 4,
+   "urgency": 3,
+   "wait": 4,
+   "pitfall": "silent-except",
+   "tags": [
+    "python",
+    "errors"
+   ],
+   "depends_on": [
+    "t07"
+   ],
+   "edits": [
+    {
+     "file": "src/sim_service/pricing.py",
+     "append": "\n\ndef parse_skus(text):\n    \"\"\"SKUs from a comma separated list; empty items are an error.\"\"\"\n    skus = [s.strip() for s in text.split(\",\")]\n    if not all(skus):\n        raise ValueError(f\"empty SKU in {text!r}\")\n    return skus\n"
+    },
+    {
+     "file": "tests/test_skus.py",
+     "append": "import unittest\nfrom decimal import Decimal\n\nfrom sim_service import pricing\n\n\nclass SkuTest(unittest.TestCase):\n    def test_split(self):\n        self.assertEqual(pricing.parse_skus(\"A1, B2\"), [\"A1\", \"B2\"])\n"
+    }
+   ]
+  },
+  {
+   "id": "t10",
+   "title": "Add currency formatting",
+   "agent": "alice",
+   "size": "S",
+   "value": 3,
+   "urgency": 3,
+   "edits": [
+    {
+     "file": "src/sim_service/pricing.py",
+     "append": "\n\ndef format_price(amount):\n    return f\"${amount:,.2f}\"\n"
+    },
+    {
+     "file": "tests/test_format.py",
+     "append": "import unittest\nfrom decimal import Decimal\n\nfrom sim_service import pricing\n\n\nclass FormatTest(unittest.TestCase):\n    def test_thousands(self):\n        self.assertEqual(pricing.format_price(Decimal(\"1234.5\")), \"$1,234.50\")\n"
+    }
+   ]
+  },
+  {
+   "id": "t11",
+   "title": "Add bulk pricing tiers",
+   "agent": "bob",
+   "size": "M",
+   "value": 5,
+   "urgency": 3,
+   "wait": 10,
+   "edits": [
+    {
+     "file": "src/sim_service/pricing.py",
+     "append": "\n\nBULK_TIERS = [(100, Decimal(\"0.90\")), (10, Decimal(\"0.95\"))]\n\n\ndef bulk_factor(quantity):\n    for minimum, factor in BULK_TIERS:\n        if quantity >= minimum:\n            return factor\n    return Decimal(\"1\")\n"
+    },
+    {
+     "file": "tests/test_bulk.py",
+     "append": "import unittest\nfrom decimal import Decimal\n\nfrom sim_service import pricing\n\n\nclass BulkTest(unittest.TestCase):\n    def test_tiers(self):\n        self.assertEqual([pricing.bulk_factor(q) for q in (1, 10, 100)], [Decimal(\"1\"), Decimal(\"0.95\"), Decimal(\"0.90\")])\n"
+    }
+   ]
+  },
+  {
+   "id": "t12",
+   "title": "Add invoice lines",
+   "agent": "alice",
+   "size": "M",
+   "value": 4,
+   "urgency": 2,
+   "wait": 5,
+   "depends_on": [
+    "t01"
+   ],
+   "edits": [
+    {
+     "file": "src/sim_service/pricing.py",
+     "append": "\n\ndef invoice_lines(lines):\n    return [f\"{sku} x{q}: {format_price(Decimal(q) * unit_price(sku))}\" for sku, q in lines]\n"
+    },
+    {
+     "file": "tests/test_invoice.py",
+     "append": "import unittest\nfrom decimal import Decimal\n\nfrom sim_service import pricing\n\n\nclass InvoiceTest(unittest.TestCase):\n    def test_line(self):\n        self.assertEqual(pricing.invoice_lines([(\"A1\", 2)]), [\"A1 x2: $19.98\"])\n"
+    }
+   ]
+  },
+  {
+   "id": "t13",
+   "title": "Add a rounding policy",
+   "agent": "bob",
+   "size": "S",
+   "value": 3,
+   "urgency": 2,
+   "pitfall": "float-money",
+   "tags": [
+    "python",
+    "money"
+   ],
+   "depends_on": [
+    "t01"
+   ],
+   "edits": [
+    {
+     "file": "src/sim_service/pricing.py",
+     "append": "\n\ndef round_price(amount):\n    from decimal import ROUND_HALF_EVEN\n    return Decimal(amount).quantize(Decimal(\"0.01\"), rounding=ROUND_HALF_EVEN)\n"
+    },
+    {
+     "file": "tests/test_rounding.py",
+     "append": "import unittest\nfrom decimal import Decimal\n\nfrom sim_service import pricing\n\n\nclass RoundingTest(unittest.TestCase):\n    def test_half_even(self):\n        self.assertEqual(pricing.round_price(\"0.125\"), Decimal(\"0.12\"))\n"
+    }
+   ]
+  },
+  {
+   "id": "t14",
+   "title": "Add a stock check",
+   "agent": "carol",
+   "size": "S",
+   "value": 3,
+   "urgency": 2,
+   "edits": [
+    {
+     "file": "src/sim_service/pricing.py",
+     "append": "\n\ndef in_stock(stock, sku, quantity):\n    return stock.get(sku, 0) >= quantity\n"
+    },
+    {
+     "file": "tests/test_stock.py",
+     "append": "import unittest\nfrom decimal import Decimal\n\nfrom sim_service import pricing\n\n\nclass StockTest(unittest.TestCase):\n    def test_enough(self):\n        self.assertEqual(pricing.in_stock({\"A1\": 2}, \"A1\", 3), False)\n"
+    }
+   ]
+  },
+  {
+   "id": "t15",
+   "title": "Validate SKUs",
+   "agent": "bob",
+   "size": "S",
+   "value": 2,
+   "urgency": 2,
+   "edits": [
+    {
+     "file": "src/sim_service/pricing.py",
+     "append": "\n\ndef valid_sku(sku):\n    return len(sku) == 2 and sku[0].isalpha() and sku[1].isdigit()\n"
+    },
+    {
+     "file": "tests/test_valid_sku.py",
+     "append": "import unittest\nfrom decimal import Decimal\n\nfrom sim_service import pricing\n\n\nclass ValidSkuTest(unittest.TestCase):\n    def test_shapes(self):\n        self.assertEqual([pricing.valid_sku(s) for s in (\"A1\", \"1A\", \"AB1\")], [True, False, False])\n"
+    }
+   ]
+  },
+  {
+   "id": "t16",
+   "title": "Keep a price history",
+   "agent": "alice",
+   "size": "S",
+   "value": 2,
+   "urgency": 1,
+   "sdd": true,
+   "edits": [
+    {
+     "file": "src/sim_service/pricing.py",
+     "append": "\n\ndef record_price(history, sku, price):\n    history.setdefault(sku, []).append(Decimal(price))\n    return history[sku]\n"
+    },
+    {
+     "file": "tests/test_history.py",
+     "append": "import unittest\nfrom decimal import Decimal\n\nfrom sim_service import pricing\n\n\nclass HistoryTest(unittest.TestCase):\n    def test_appends(self):\n        self.assertEqual(pricing.record_price({}, \"A1\", \"1.50\"), [Decimal(\"1.50\")])\n"
+    }
+   ]
+  }
+ ]
+}

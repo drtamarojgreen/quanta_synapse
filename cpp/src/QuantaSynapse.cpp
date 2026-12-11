@@ -74,13 +74,18 @@ void QuantaSynapse::subscribe(const std::string& topic, SignalCallback callback)
 }
 
 void QuantaSynapse::publish(const std::string& topic, const Signal& signal) {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    // Callbacks run without the lock held, so a subscriber may publish (for
+    // example a reply) or subscribe without deadlocking.
+    std::vector<SignalCallback> callbacks;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        auto it = m_subscriptions.find(topic);
+        if (it != m_subscriptions.end()) callbacks = it->second;
+    }
     m_messagesSent++;
-    if (m_subscriptions.find(topic) != m_subscriptions.end()) {
-        for (const auto& callback : m_subscriptions[topic]) {
-            callback(signal);
-            m_messagesReceived++; // Simulating receipt by a subscriber
-        }
+    for (const auto& callback : callbacks) {
+        callback(signal);
+        m_messagesReceived++; // Simulating receipt by a subscriber
     }
 }
 

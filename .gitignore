@@ -1,0 +1,12 @@
+# Knowledge base install (binary, data, logs, config)
+/.kb/
+
+# C++ build output
+/cpp/build/
+/cpp/build-cov/
+
+__pycache__/
+*.pyc
+
+# End-to-end simulation reports
+/tests/e2e/reports/

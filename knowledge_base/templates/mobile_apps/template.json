@@ -1,0 +1,450 @@
+{
+  "template": "mobile_apps",
+  "version": "1",
+  "description": "Developing mobile applications: Android, iOS, Flutter and React Native platforms, cross-cutting concerns, testing levels, release steps and recipes",
+  "collections": {
+    "kb_mobile_platforms": [
+      {
+        "platform": "android",
+        "name": "Android (native)",
+        "languages": "kotlin, java",
+        "toolchain": "Android SDK, Gradle wrapper (./gradlew), Android Studio; JDK required. Builds run on Linux, macOS or Windows.",
+        "build_cmd": "./gradlew assembleDebug   # release: ./gradlew bundleRelease (Android App Bundle)",
+        "test_cmd": "./gradlew test   # JVM unit tests; ./gradlew connectedAndroidTest needs a device or emulator; ./gradlew lint",
+        "project_files": "settings.gradle(.kts), app/build.gradle(.kts) (applicationId, minSdk, targetSdk, versionCode, versionName), app/src/main/AndroidManifest.xml, res/values/strings.xml",
+        "notes": "Google Play takes Android App Bundles (.aab) for new apps. targetSdk must meet Google Play's current target API level policy, which rises yearly: check it before each release."
+      },
+      {
+        "platform": "ios",
+        "name": "iOS (native)",
+        "languages": "swift, objective-c",
+        "toolchain": "Xcode on macOS only (xcodebuild, xcrun simctl); Swift Package Manager or CocoaPods for dependencies.",
+        "build_cmd": "xcodebuild -scheme <App> -destination 'generic/platform=iOS Simulator' build",
+        "test_cmd": "xcodebuild test -scheme <App> -destination 'platform=iOS Simulator,name=<device>'   # list devices: xcrun simctl list devices",
+        "project_files": "<App>.xcodeproj or .xcworkspace, Info.plist (CFBundleShortVersionString, CFBundleVersion, usage descriptions), PrivacyInfo.xcprivacy, Package.swift / Podfile",
+        "notes": "Building, signing and simulator tests need a Mac; plan CI on macOS runners. Every protected resource the app uses needs a usage description string in Info.plist."
+      },
+      {
+        "platform": "flutter",
+        "name": "Flutter (cross-platform)",
+        "languages": "dart",
+        "toolchain": "Flutter SDK (flutter, dart) plus the Android SDK and, for iOS, Xcode on macOS.",
+        "build_cmd": "flutter build apk   # flutter build appbundle; flutter build ipa (macOS)",
+        "test_cmd": "flutter analyze && flutter test   # widget and unit tests; flutter test integration_test needs a device or emulator",
+        "project_files": "pubspec.yaml (version: <name>+<build number>, dependencies), lib/, test/, integration_test/, android/, ios/",
+        "notes": "Platform folders android/ and ios/ are ordinary native projects: signing, permissions and store settings live there."
+      },
+      {
+        "platform": "react-native",
+        "name": "React Native (cross-platform)",
+        "languages": "typescript, javascript",
+        "toolchain": "Node.js and npm or yarn, Metro bundler, plus the Android SDK and Xcode for native builds; Expo optionally manages the native projects.",
+        "build_cmd": "npx react-native run-android   # or: cd android && ./gradlew bundleRelease; iOS via Xcode or xcodebuild",
+        "test_cmd": "npx jest   # unit and component tests; end-to-end with Detox or Maestro on a device or simulator",
+        "project_files": "package.json, app.json, android/, ios/, src/",
+        "notes": "Native modules cross the JavaScript/native boundary: test them on both platforms, and keep native dependency versions in step with the React Native version."
+      }
+    ],
+    "kb_mobile_concerns": [
+      {
+        "concern": "lifecycle",
+        "name": "Lifecycle and process death",
+        "android": "Activities are destroyed and recreated on configuration changes (rotation, language, dark mode) and the process can be killed in the background; save UI state with ViewModel and SavedStateHandle or onSaveInstanceState.",
+        "ios": "The app can be suspended and terminated in the background without notice; save state when it moves to the background and restore it on launch (scene state restoration).",
+        "verify": "Rotate and background the app during every flow; on Android enable 'Don't keep activities' in developer options and check the screen comes back intact."
+      },
+      {
+        "concern": "main-thread",
+        "name": "Main thread and responsiveness",
+        "android": "Blocking the main thread for about 5 seconds on input raises an 'Application Not Responding' dialog; StrictMode reports disk and network access on the main thread.",
+        "ios": "UI work must run on the main thread and everything slow off it; the system terminates apps that take too long to launch.",
+        "verify": "Run with StrictMode (Android) and the Main Thread Checker (Xcode) enabled; measure cold start on a low-end device."
+      },
+      {
+        "concern": "permissions",
+        "name": "Runtime permissions",
+        "android": "Dangerous permissions are requested at runtime (Android 6+); notifications need POST_NOTIFICATIONS on Android 13+. Declare each in AndroidManifest.xml and handle 'denied' and 'don't ask again'.",
+        "ios": "Each protected resource (camera, location, contacts, ...) needs a usage description in Info.plist, or the app is terminated when it asks; users can change answers in Settings at any time.",
+        "verify": "Test first request, denial, permanent denial and revocation while the app runs."
+      },
+      {
+        "concern": "networking",
+        "name": "Networking and offline use",
+        "android": "Cleartext HTTP is blocked by default for apps targeting Android 9+ (network security config); the network can drop or change at any moment.",
+        "ios": "App Transport Security requires HTTPS by default; exceptions in Info.plist are reviewed by Apple.",
+        "verify": "Test in airplane mode, on a slow network profile and with the server unavailable; requests that may be retried must be safe to repeat."
+      },
+      {
+        "concern": "secure-storage",
+        "name": "Secrets and secure storage",
+        "android": "Keep tokens in storage backed by the Android Keystore, never in plain SharedPreferences or files; anything inside the APK/AAB can be extracted.",
+        "ios": "Keep tokens in the Keychain, never in UserDefaults or plain files; anything inside the IPA can be extracted.",
+        "verify": "Search the built package for keys and URLs; the SDD hard-coded values card measures them in source."
+      },
+      {
+        "concern": "accessibility",
+        "name": "Accessibility",
+        "android": "Give controls content descriptions, keep touch targets at least 48dp, support font scaling, and check with TalkBack and the Accessibility Scanner.",
+        "ios": "Give controls accessibility labels, keep touch targets at least 44pt, support Dynamic Type, and check with VoiceOver and the Accessibility Inspector.",
+        "verify": "Go through each new screen with the screen reader and the largest font size."
+      },
+      {
+        "concern": "localization",
+        "name": "Localization",
+        "android": "Keep user-visible text in res/values/strings.xml with plurals resources; layouts must handle right-to-left languages.",
+        "ios": "Keep user-visible text in String Catalogs (.xcstrings) or Localizable.strings; layouts must handle right-to-left languages.",
+        "verify": "Run once with a pseudo-locale (Android) or a long or right-to-left language; look for clipped and hard-coded text."
+      },
+      {
+        "concern": "background-work",
+        "name": "Background work and battery",
+        "android": "Use WorkManager for deferrable work; the system limits background execution and delays work in Doze and App Standby.",
+        "ios": "Use BGTaskScheduler for background refresh and processing; the system decides when, and how long, it runs.",
+        "verify": "Never rely on background work running at an exact time; test that it is retried after the app is killed."
+      },
+      {
+        "concern": "deep-links",
+        "name": "Deep links",
+        "android": "Android App Links are verified through /.well-known/assetlinks.json on the domain; declare intent filters in the manifest.",
+        "ios": "Universal Links are verified through the apple-app-site-association file on the domain and the Associated Domains entitlement.",
+        "verify": "Open each link from another app with the app installed, not installed, and logged out."
+      },
+      {
+        "concern": "push-notifications",
+        "name": "Push notifications",
+        "android": "Delivered through Firebase Cloud Messaging; Android 13+ asks the user for permission; create notification channels.",
+        "ios": "Delivered through APNs; the user is asked for permission; tokens differ between development and production environments.",
+        "verify": "Test with the app in the foreground, in the background and terminated."
+      },
+      {
+        "concern": "release-builds",
+        "name": "Release builds differ from debug builds",
+        "android": "Release builds are minified and obfuscated by R8; missing keep rules break reflection and serialization only in release. Upload the mapping file to read crash reports.",
+        "ios": "Release builds use different optimization and signing; upload dSYM files to read crash reports.",
+        "verify": "Install and smoke-test the signed release build before every store upload, not only the debug build."
+      }
+    ],
+    "kb_mobile_testing": [
+      {
+        "level": "unit",
+        "name": "Unit tests (JVM / host)",
+        "android": "JUnit 4 or 5 with Kotlin; Robolectric runs Android framework code on the JVM",
+        "ios": "XCTest",
+        "flutter": "flutter test (package:test)",
+        "react_native": "Jest",
+        "when": "Every change; fast, no device. Put business logic in plain classes so most tests land here."
+      },
+      {
+        "level": "ui-component",
+        "name": "Widget and component tests",
+        "android": "Compose UI tests (createComposeRule) or Espresso",
+        "ios": "XCTest with view inspection, or snapshot tests",
+        "flutter": "flutter test (testWidgets)",
+        "react_native": "Jest with React Native Testing Library",
+        "when": "Each screen's states: loading, empty, error, content, large fonts."
+      },
+      {
+        "level": "instrumented",
+        "name": "Instrumented and end-to-end tests",
+        "android": "Espresso and UI Automator via ./gradlew connectedAndroidTest",
+        "ios": "XCUITest",
+        "flutter": "flutter test integration_test",
+        "react_native": "Detox or Maestro",
+        "when": "Main user journeys on a real device or emulator/simulator; fewer, slower, run before release."
+      },
+      {
+        "level": "snapshot",
+        "name": "Screenshot tests",
+        "android": "Paparazzi or Roborazzi (no device)",
+        "ios": "swift-snapshot-testing",
+        "flutter": "golden tests (matchesGoldenFile)",
+        "react_native": "Jest snapshots (component trees)",
+        "when": "Visual regressions; record images on one fixed device configuration and font setting."
+      },
+      {
+        "level": "device-matrix",
+        "name": "Device and OS matrix",
+        "android": "Firebase Test Lab or a device farm; emulators for minSdk and the latest API level",
+        "ios": "Simulators for the oldest supported and current iOS; a real device before release",
+        "flutter": "Both platforms' matrices",
+        "react_native": "Both platforms' matrices",
+        "when": "Before release: the oldest supported OS, the newest, one small screen, one tablet."
+      }
+    ],
+    "kb_mobile_release": [
+      {
+        "step": "version",
+        "name": "Raise the build number",
+        "details": "Android versionCode and iOS CFBundleVersion must be higher than any build uploaded before; versionName / CFBundleShortVersionString is what users see.",
+        "check": "python3 bump_build_number.py app/build.gradle.kts ios/<App>.xcodeproj/project.pbxproj (recipe bump-build-number)"
+      },
+      {
+        "step": "signing",
+        "name": "Sign the release build",
+        "details": "Android: an upload key signs the bundle and Play App Signing holds the app signing key. iOS: a distribution certificate and provisioning profile. Keys, keystores, passwords and profiles are never committed; CI reads them from its secret store.",
+        "check": "Check: git ls-files | grep -E '\\.(jks|keystore|p12|mobileprovision)$' prints nothing"
+      },
+      {
+        "step": "release-test",
+        "name": "Test the signed release build",
+        "details": "Install the exact artifact to be uploaded and run the smoke journeys on a real device.",
+        "check": ""
+      },
+      {
+        "step": "privacy",
+        "name": "Declare data use",
+        "details": "Google Play's Data safety form and Apple's privacy details (and PrivacyInfo.xcprivacy for required-reason APIs) must match what the app and its SDKs collect.",
+        "check": ""
+      },
+      {
+        "step": "store-testing",
+        "name": "Ship to a testing track first",
+        "details": "Google Play internal or closed testing; TestFlight for iOS. Store review takes time and rejections add a full cycle.",
+        "check": ""
+      },
+      {
+        "step": "staged-rollout",
+        "name": "Roll out in stages",
+        "details": "Google Play staged rollouts and App Store phased release let you stop a bad release; watch crash-free sessions before widening.",
+        "check": ""
+      },
+      {
+        "step": "symbols",
+        "name": "Upload crash symbols",
+        "details": "R8 mapping files (Android) and dSYMs (iOS) turn crash reports into readable stack traces.",
+        "check": ""
+      }
+    ],
+    "kb_mobile_recipes": [
+      {
+        "recipe": "bump-build-number",
+        "task": "Raise the build number in Gradle, pubspec.yaml, project.pbxproj or Info.plist together",
+        "approach": "One new number, the highest found plus one, written to every file; --check reports them.",
+        "command": "python3 bump_build_number.py <files> [--set N] [--check]",
+        "code": {
+          "@file": "snippets/bump_build_number.py"
+        },
+        "pitfalls": "Run it on all platform files of the release at once; a lower number than the last upload is rejected by the stores."
+      },
+      {
+        "recipe": "sdd-mobile-probes",
+        "task": "Let SDD cards know which mobile toolchains and devices are available",
+        "approach": "Append the probes to tests/sorrel/sdd/detect_facts.local.sh; cards that need a device use @Is android_devices > 0 or @Is xcodebuild_available == true.",
+        "command": "cat detect_facts.mobile.sh >> tests/sorrel/sdd/detect_facts.local.sh",
+        "code": {
+          "@file": "snippets/detect_facts.mobile.sh"
+        },
+        "pitfalls": "Device counts change while you work; regenerate facts with make facts before running device cards."
+      },
+      {
+        "recipe": "sdd-mobile-hardcoded-values",
+        "task": "Measure hard-coded values in a mobile code base",
+        "approach": "Replace facts/hardcoded_values.facts of the SDD suite: mobile source extensions, build and generated directories skipped, test sources excluded, UI numbers weighted lower.",
+        "command": "cp hardcoded_values.mobile.facts tests/sorrel/sdd/facts/hardcoded_values.facts && make -C tests/sorrel/sdd baseline",
+        "code": {
+          "@file": "snippets/hardcoded_values.mobile.facts"
+        },
+        "pitfalls": "Keep only roots that exist; add the same extensions and skip_dirs to the other health cards' facts files."
+      },
+      {
+        "recipe": "find-committed-signing-material",
+        "task": "Check that no signing keys or profiles are in the repository",
+        "approach": "List tracked files with signing extensions; any output must be removed from the repository and the key rotated, because history keeps it.",
+        "command": "git ls-files | grep -E '\\.(jks|keystore|p12|p8|mobileprovision)$|google-services\\.json$|GoogleService-Info\\.plist$'",
+        "code": "",
+        "pitfalls": "google-services.json and GoogleService-Info.plist identify the app rather than being secrets, but many teams keep them out of public repositories; restrict the API keys they contain."
+      }
+    ],
+    "kb_budget_factors": [
+      {
+        "factor": "mobile_device_matrix",
+        "multiplier": 1.4,
+        "name": "Mobile device and OS matrix",
+        "applies_when": "The change touches UI or platform APIs and must be checked on several OS versions, screen sizes or both platforms.",
+        "why": "Emulator boots, installs and manual passes per configuration add up; behaviour differs between OS versions."
+      },
+      {
+        "factor": "mobile_native_bridge",
+        "multiplier": 1.5,
+        "name": "Cross-platform to native bridge",
+        "applies_when": "A Flutter or React Native change needs native Android and iOS code (a plugin, native module or platform channel).",
+        "why": "Three code bases, two native toolchains and debugging across the boundary."
+      },
+      {
+        "factor": "mobile_release_build_only",
+        "multiplier": 1.3,
+        "name": "Release-build-only problem",
+        "applies_when": "The problem appears only in signed, minified release builds.",
+        "why": "Each attempt needs a full release build and install; debug tools are limited."
+      }
+    ],
+    "kb_budget_baselines": [
+      {
+        "task_type": "Add a screen with navigation and its states (mobile)",
+        "size": "M",
+        "typical_minutes": 180,
+        "notes": "Loading, empty, error and content states, accessibility labels, rotation. Starting point; calibrate with recorded tasks."
+      },
+      {
+        "task_type": "Add a runtime permission flow (mobile)",
+        "size": "M",
+        "typical_minutes": 120,
+        "notes": "Manifest/Info.plist entries, rationale, denial and settings paths on both platforms."
+      },
+      {
+        "task_type": "Prepare a store release to a testing track (mobile)",
+        "size": "M",
+        "typical_minutes": 150,
+        "notes": "Build number, signed build, smoke test, notes, upload; store review time is waiting, not work: record it as waiting time (timer wait)."
+      }
+    ]
+  },
+  "entries": [
+    {
+      "key": "mobile-no-secrets-in-app",
+      "kind": "rule",
+      "priority": 10,
+      "title": "Treat everything shipped in an app as public",
+      "body": "Anything in the APK, AAB or IPA (strings, resources, config files, keys) can be extracted. Keep secrets on a server; ship only restricted, revocable client keys; keep tokens in the Android Keystore or iOS Keychain.",
+      "tags": [
+        "mobile",
+        "security"
+      ]
+    },
+    {
+      "key": "mobile-no-signing-material-in-repo",
+      "kind": "rule",
+      "priority": 10,
+      "title": "Never commit signing keys, keystores, passwords or provisioning profiles",
+      "body": "CI reads them from its secret store. If one was committed, rotate it: removing the file does not remove it from history. Recipe find-committed-signing-material checks a repository.",
+      "tags": [
+        "mobile",
+        "security",
+        "release"
+      ]
+    },
+    {
+      "key": "mobile-test-release-build",
+      "kind": "rule",
+      "priority": 9,
+      "title": "Test the signed release build before uploading it",
+      "body": "Minification, obfuscation, signing and build settings change behaviour; some crashes exist only in release builds. Install the exact artifact you will upload and run the smoke journeys on a real device.",
+      "tags": [
+        "mobile",
+        "release",
+        "testing"
+      ]
+    },
+    {
+      "key": "mobile-build-number-increases",
+      "kind": "rule",
+      "priority": 8,
+      "title": "Raise the build number for every upload",
+      "body": "Stores reject a versionCode / CFBundleVersion that is not higher than the last upload. Raise it in every platform file at once (recipe bump-build-number) and record it in the task.",
+      "tags": [
+        "mobile",
+        "release"
+      ]
+    },
+    {
+      "key": "mobile-survive-process-death",
+      "kind": "guideline",
+      "priority": 8,
+      "title": "Assume the app can be killed and recreated at any time",
+      "body": "Rotation recreates Android activities and both systems terminate background apps. Keep state in a ViewModel or saved state, restore it on launch, and test every flow with rotation and 'Don't keep activities'.",
+      "tags": [
+        "mobile",
+        "lifecycle"
+      ]
+    },
+    {
+      "key": "mobile-main-thread",
+      "kind": "guideline",
+      "priority": 8,
+      "title": "Keep disk, network and heavy work off the main thread",
+      "body": "A blocked main thread freezes the UI, raises Android's 'Application Not Responding' dialog and can get the app terminated at launch. Enable StrictMode and the Main Thread Checker in debug builds.",
+      "tags": [
+        "mobile",
+        "performance"
+      ]
+    },
+    {
+      "key": "mobile-permissions-in-context",
+      "kind": "guideline",
+      "priority": 7,
+      "title": "Ask for permissions when the feature needs them, and handle refusal",
+      "body": "Request a permission at the moment its feature is used, explain why, and keep the app usable when it is denied or revoked. Declare it in AndroidManifest.xml and give iOS a usage description in Info.plist.",
+      "tags": [
+        "mobile",
+        "permissions"
+      ]
+    },
+    {
+      "key": "mobile-unreliable-network",
+      "kind": "guideline",
+      "priority": 7,
+      "title": "Design for no, slow and changing networks",
+      "body": "Show cached data, queue writes, retry with backoff and make retried requests safe to repeat. Test in airplane mode, on a throttled connection and with the server down.",
+      "tags": [
+        "mobile",
+        "networking"
+      ]
+    },
+    {
+      "key": "mobile-oldest-and-newest-os",
+      "kind": "guideline",
+      "priority": 7,
+      "title": "Test on the oldest supported and the newest OS",
+      "body": "Behaviour and permissions change between OS versions. Before release run the main journeys on minSdk / the minimum iOS version and on the latest release, on one small screen and one large.",
+      "tags": [
+        "mobile",
+        "testing"
+      ]
+    },
+    {
+      "key": "mobile-accessibility",
+      "kind": "guideline",
+      "priority": 6,
+      "title": "Check each new screen with a screen reader and large fonts",
+      "body": "Label controls, keep touch targets at least 48dp (Android) / 44pt (iOS), support font scaling and Dynamic Type, and go through the screen with TalkBack or VoiceOver.",
+      "tags": [
+        "mobile",
+        "accessibility"
+      ]
+    },
+    {
+      "key": "mobile-logic-out-of-ui",
+      "kind": "guideline",
+      "priority": 6,
+      "title": "Keep logic in plain, host-testable code",
+      "body": "Business logic in classes without framework dependencies runs in fast JVM, XCTest, flutter test or Jest unit tests; device tests then only cover journeys. A test suite that needs an emulator for everything will not be run.",
+      "tags": [
+        "mobile",
+        "testing"
+      ]
+    },
+    {
+      "key": "mobile-budget-device-cycles",
+      "kind": "guideline",
+      "priority": 5,
+      "title": "Budget for device cycles and store waits",
+      "body": "Use the estimate factors mobile_device_matrix, mobile_native_bridge and mobile_release_build_only. Store review and device-farm queues are waiting time: track them with `timer wait` so they do not inflate the calibration of active work.",
+      "tags": [
+        "mobile",
+        "budgeting"
+      ]
+    },
+    {
+      "key": "mobile-sdd-setup",
+      "kind": "suggestion",
+      "priority": 4,
+      "title": "Set up the SDD health suite for mobile code bases",
+      "body": "After sdd-init, add .kt .kts .swift .m .mm .dart to the health cards' extensions, skip build, .gradle, Pods, DerivedData and .dart_tool, use recipe sdd-mobile-hardcoded-values, and append recipe sdd-mobile-probes to detect_facts.local.sh.",
+      "tags": [
+        "mobile",
+        "sdd",
+        "testing"
+      ]
+    }
+  ]
+}

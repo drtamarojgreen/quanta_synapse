@@ -1,0 +1,7 @@
+# Built by the Makefile in this directory
+/card_runner
+# Compiled cards have no extension; sources and headers do.
+/cards/*
+!/cards/*.*
+/facts/detected.facts
+/results.json

@@ -1,0 +1,21 @@
+{
+  "name": "{{project}}",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "npm run typecheck && npm run test:unit && npm run test:bdd",
+    "test:unit": "vitest run",
+    "test:bdd": "NODE_OPTIONS='--import tsx' cucumber-js",
+    "coverage": "vitest run --coverage",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@cucumber/cucumber": "^11.0.0",
+    "@types/node": "^22.0.0",
+    "@vitest/coverage-v8": "^2.1.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.0"
+  }
+}

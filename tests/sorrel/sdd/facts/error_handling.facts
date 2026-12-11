@@ -1,0 +1,12 @@
+# Facts for card measure_error_handling (cards/ErrorHandlingCard.cpp):
+# exception handlers that swallow errors silently or catch everything.
+Situation: Default
+Is repo_root = ../../..
+Is roots = python/quanta_synapse cpp/src cpp/include cpp/tools quanta_synapse_app.cpp scripts knowledge_base/templates tests/sorrel/sdd/support tests/scenarios
+Is extensions = .py .c .cc .cpp .h .hpp .go .rs .java .kt .js .jsx .ts .tsx .rb .php .cs .swift .sh
+Is skip_dirs = .git .hg .svn node_modules vendor build dist target out __pycache__ .venv venv .tox .mypy_cache .pytest_cache coverage
+Is exclude = tests/sorrel/sdd/ knowledge_base/templates/testing/artifacts/sdd/
+Is min_score = 95
+Is weight = 1
+Is max_details = 10
+Is baseline_error_handling_score = 98.9

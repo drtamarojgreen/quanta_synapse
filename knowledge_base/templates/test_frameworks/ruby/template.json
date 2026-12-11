@@ -1,0 +1,169 @@
+{
+  "template": "test_framework_ruby",
+  "language": "ruby",
+  "version": "1",
+  "description": "Ruby test framework stack: RSpec, Cucumber (strict), SimpleCov and Rake",
+  "variants": [
+    {
+      "variant": "standard",
+      "name": "Ruby 3.1+: RSpec + Cucumber",
+      "unit_framework": "RSpec 3.13 (describe/it, let/subject, matchers, random order)",
+      "bdd_framework": "Cucumber 9 with Cucumber Expressions ({int}, {string}); --strict in cucumber.yml",
+      "mocking": "rspec-mocks with verify_partial_doubles; doubles injected through constructors",
+      "coverage": "SimpleCov (started first in spec_helper.rb and features/support/env.rb) with minimum_coverage; HTML report in coverage/index.html",
+      "runner": "bundle exec rake (runs specs, then features)",
+      "requirements": "Ruby >= 3.1 and Bundler; network access to install gems",
+      "install_cmd": "bundle config set --local path vendor/bundle && bundle install --quiet",
+      "test_cmd": "bundle exec rake",
+      "bdd_cmd": "bundle exec cucumber",
+      "coverage_cmd": "bundle exec rspec",
+      "when_to_use": "Ruby libraries and applications.",
+      "alternatives": "Minitest (bundled with Ruby) for a smaller dependency footprint; Turnip for Gherkin inside RSpec.",
+      "notes": "Gems install into vendor/bundle so the project does not depend on system gems.",
+      "files": {
+        "Gemfile": {
+          "order": 1,
+          "kind": "config",
+          "purpose": "Test gems: cucumber, rake, rspec, simplecov."
+        },
+        ".rspec": {
+          "order": 2,
+          "kind": "config",
+          "purpose": "Loads spec_helper for every spec run."
+        },
+        "cucumber.yml": {
+          "order": 3,
+          "kind": "config",
+          "purpose": "Default Cucumber profile with --strict."
+        },
+        "Rakefile": {
+          "order": 4,
+          "kind": "runner",
+          "purpose": "rake / rake test runs specs and features; rake spec and rake features run one suite."
+        },
+        "lib/{{project}}.rb": {
+          "order": 5,
+          "kind": "example",
+          "purpose": "Library entry point."
+        },
+        "lib/{{project}}/calculator.rb": {
+          "order": 6,
+          "kind": "example",
+          "purpose": "Example production code with an injected clock dependency."
+        },
+        "spec/spec_helper.rb": {
+          "order": 7,
+          "kind": "support",
+          "purpose": "SimpleCov, random order with a reproducible seed, verified doubles, per-example temporary directory."
+        },
+        "spec/{{project}}/calculator_spec.rb": {
+          "order": 8,
+          "kind": "unit",
+          "purpose": "Unit specs: matchers, generated examples, raise_error, doubles."
+        },
+        "features/calculator.feature": {
+          "order": 9,
+          "kind": "bdd-feature",
+          "purpose": "Gherkin scenarios including a Scenario Outline."
+        },
+        "features/support/env.rb": {
+          "order": 10,
+          "kind": "bdd-support",
+          "purpose": "Loads the library (and SimpleCov) for Cucumber."
+        },
+        "features/step_definitions/calculator_steps.rb": {
+          "order": 11,
+          "kind": "bdd-steps",
+          "purpose": "Step definitions with Cucumber Expressions."
+        }
+      },
+      "steps": [
+        {
+          "title": "Install gems",
+          "detail": "Install into vendor/bundle; commit Gemfile.lock.",
+          "verify_cmd": "bundle config set --local path vendor/bundle && bundle install"
+        },
+        {
+          "title": "Run all tests",
+          "detail": "rake runs specs, then features; it exits non-zero if either fails.",
+          "verify_cmd": "bundle exec rake"
+        },
+        {
+          "title": "Add specs",
+          "detail": "Mirror lib/ under spec/ (spec/<project>/<file>_spec.rb). Use instance_double for collaborators so stubs must match real methods.",
+          "verify_cmd": "bundle exec rspec"
+        },
+        {
+          "title": "Add features",
+          "detail": "Add .feature files under features/ and steps under features/step_definitions. Undefined steps fail because cucumber.yml passes --strict.",
+          "verify_cmd": "bundle exec cucumber"
+        }
+      ],
+      "verify": {
+        "requires": [
+          "ruby",
+          "bundle"
+        ],
+        "break": {
+          "file": "features/calculator.feature",
+          "append": "\n  Scenario: Deliberately undefined\n    Given a step that has no definition\n"
+        },
+        "checks": [
+          "bdd_cmd",
+          "coverage_cmd"
+        ]
+      }
+    }
+  ],
+  "entries": [
+    {
+      "key": "rb-cucumber-strict",
+      "kind": "rule",
+      "priority": 9,
+      "title": "Run Cucumber with --strict",
+      "body": "Put --strict in the default profile of cucumber.yml so undefined and pending steps fail the run on every invocation, including bare `cucumber` and the Rake task.",
+      "tags": [
+        "testing",
+        "ruby",
+        "bdd",
+        "cucumber"
+      ]
+    },
+    {
+      "key": "rb-simplecov-first",
+      "kind": "rule",
+      "priority": 7,
+      "title": "Start SimpleCov before loading application code",
+      "body": "SimpleCov only measures files required after SimpleCov.start, so it must be the first thing in spec_helper.rb and features/support/env.rb.",
+      "tags": [
+        "testing",
+        "ruby",
+        "coverage"
+      ]
+    },
+    {
+      "key": "rb-random-order",
+      "kind": "guideline",
+      "priority": 6,
+      "title": "Run specs in random order with a printed seed",
+      "body": "config.order = :random with Kernel.srand config.seed exposes specs that depend on each other; rerun a failing order with `rspec --seed <n>`.",
+      "tags": [
+        "testing",
+        "ruby",
+        "rspec"
+      ]
+    },
+    {
+      "key": "rb-verified-doubles",
+      "kind": "guideline",
+      "priority": 5,
+      "title": "Use verified doubles",
+      "body": "Enable verify_partial_doubles and prefer instance_double(Class) so stubbing a method the class does not have fails the spec.",
+      "tags": [
+        "testing",
+        "ruby",
+        "mocking"
+      ]
+    }
+  ]
+}

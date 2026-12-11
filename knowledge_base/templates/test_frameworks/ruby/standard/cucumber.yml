@@ -1,0 +1,2 @@
+# --strict: undefined and pending steps fail the run instead of being skipped.
+default: --strict --format progress --publish-quiet

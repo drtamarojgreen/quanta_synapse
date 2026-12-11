@@ -1,0 +1,32 @@
+# Facts for card measure_hardcoded_values (cards/HardcodedValuesCard.cpp):
+# credentials, URLs, IP addresses, absolute paths, ports and magic numbers
+# written into code. Tests are excluded: fixtures legitimately hard-code values.
+Situation: Default
+Is repo_root = ../../..
+Is roots = python/quanta_synapse cpp/src cpp/include cpp/tools quanta_synapse_app.cpp scripts knowledge_base/templates tests/sorrel/sdd/support tests/scenarios
+Is extensions = .py .c .cc .cpp .h .hpp .go .rs .java .kt .js .jsx .ts .tsx .rb .php .cs .swift .sh
+Is skip_dirs = .git .hg .svn node_modules vendor build dist target out __pycache__ .venv venv .tox .mypy_cache .pytest_cache coverage tests test spec __tests__ testdata fixtures
+# Scenario scripts are tests: their fixture values are intended.
+Is exclude = tests/sorrel/sdd/ tests/scenarios/ knowledge_base/templates/testing/artifacts/sdd/ knowledge_base/templates/test_frameworks/ /tests/ test_
+# Findings containing one of these (| separated) are accepted, e.g. XML namespaces or documented defaults.
+# TissDB's fixed development token is documented (sdd_restrictions.md 3); XML namespaces are identifiers.
+Is allowed = static_test_token|www.w3.org|purl.org|urn:oasis|openoffice.org|github.com/drtamarojgreen
+# HTTP status codes are protocol constants.
+Is allowed_numbers = 0 1 2 -1 10 100 1000 0.0 0.5 1.0 100.0 1000.0 200 201 204 400 404 500
+# A line defining a named constant may contain numbers (ECMAScript regex).
+# Is constant_pattern = ^\s*[A-Z][A-Z0-9_]*\s*=
+# Weight of one finding per category.
+Is weight_credentials = 10
+Is weight_urls = 2
+Is weight_ips = 2
+Is weight_paths = 3
+Is weight_ports = 2
+Is weight_magic_numbers = 0.5
+# Score: 100 up to full_score_density weighted findings per 1000 lines, 0 at zero_score_density.
+Is full_score_density = 2
+Is zero_score_density = 40
+Is min_score = 75
+Is max_credentials = 0
+Is weight = 1
+Is max_details = 10
+Is baseline_hardcoded_values_score = 80.4

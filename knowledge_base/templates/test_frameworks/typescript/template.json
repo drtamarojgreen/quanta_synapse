@@ -1,0 +1,163 @@
+{
+  "template": "test_framework_typescript",
+  "language": "typescript",
+  "version": "1",
+  "description": "TypeScript test framework stack: Vitest, cucumber-js with tsx, and tsc type checking",
+  "variants": [
+    {
+      "variant": "standard",
+      "name": "TypeScript 5 on Node.js 20+: Vitest + cucumber-js",
+      "unit_framework": "Vitest 2 (describe/it, it.each, expect, fake timers)",
+      "bdd_framework": "@cucumber/cucumber 11 with a typed World; step definitions in TypeScript loaded through tsx (NODE_OPTIONS='--import tsx')",
+      "mocking": "vi.fn / vi.spyOn with restoreMocks; dependencies injected through constructors",
+      "coverage": "@vitest/coverage-v8 with thresholds in vitest.config.ts",
+      "runner": "npm test (type check, unit tests, then scenarios)",
+      "requirements": "Node.js >= 20 and npm; network access to install packages",
+      "install_cmd": "npm install --no-audit --no-fund",
+      "test_cmd": "npm test",
+      "bdd_cmd": "npm run test:bdd",
+      "coverage_cmd": "npm run coverage",
+      "when_to_use": "TypeScript libraries, services and tools on Node.js.",
+      "alternatives": "Jest (with ts-jest) if the project already uses it; Playwright Test for browser end-to-end tests.",
+      "notes": "Vitest and tsx strip types without checking them, so `tsc --noEmit` runs first in npm test. The inline NODE_OPTIONS=... syntax needs a POSIX shell; use cross-env on Windows.",
+      "files": {
+        "package.json": {
+          "order": 1,
+          "kind": "config",
+          "purpose": "Scripts (test, test:unit, test:bdd, coverage, typecheck) and dev dependencies."
+        },
+        "tsconfig.json": {
+          "order": 2,
+          "kind": "config",
+          "purpose": "Strict type checking for src, tests and features (no emit)."
+        },
+        "vitest.config.ts": {
+          "order": 3,
+          "kind": "config",
+          "purpose": "Unit test files, mock restoration and coverage thresholds."
+        },
+        "cucumber.js": {
+          "order": 4,
+          "kind": "config",
+          "purpose": "cucumber-js configuration: feature paths, TypeScript step imports, strict mode."
+        },
+        "src/calculator.ts": {
+          "order": 5,
+          "kind": "example",
+          "purpose": "Example production code with an injected clock dependency."
+        },
+        "tests/unit/calculator.test.ts": {
+          "order": 6,
+          "kind": "unit",
+          "purpose": "Unit tests: it.each tables, toBeCloseTo, toThrow, vi.fn, temporary directory."
+        },
+        "features/calculator.feature": {
+          "order": 7,
+          "kind": "bdd-feature",
+          "purpose": "Gherkin scenarios including a Scenario Outline."
+        },
+        "features/support/world.ts": {
+          "order": 8,
+          "kind": "bdd-support",
+          "purpose": "Typed World holding per-scenario state."
+        },
+        "features/step_definitions/calculator.steps.ts": {
+          "order": 9,
+          "kind": "bdd-steps",
+          "purpose": "Step definitions with Cucumber Expressions and node:assert."
+        }
+      },
+      "steps": [
+        {
+          "title": "Install packages",
+          "detail": "Commit package-lock.json so every run uses the same versions.",
+          "verify_cmd": "npm install"
+        },
+        {
+          "title": "Run all tests",
+          "detail": "npm test type-checks, runs Vitest, then cucumber-js; any failure stops it with a non-zero exit.",
+          "verify_cmd": "npm test"
+        },
+        {
+          "title": "Add unit tests",
+          "detail": "Add tests/unit/**/*.test.ts files. Use vi.useFakeTimers() for time-dependent code.",
+          "verify_cmd": "npm run test:unit"
+        },
+        {
+          "title": "Add features",
+          "detail": "Add .feature files under features/ and step files under features/step_definitions/. Undefined steps fail (strict).",
+          "verify_cmd": "npm run test:bdd"
+        },
+        {
+          "title": "Measure coverage",
+          "detail": "Thresholds in vitest.config.ts fail the run when coverage drops.",
+          "verify_cmd": "npm run coverage"
+        }
+      ],
+      "verify": {
+        "requires": [
+          "node",
+          "npm"
+        ],
+        "break": {
+          "file": "features/calculator.feature",
+          "append": "\n  Scenario: Deliberately undefined\n    Given a step that has no definition\n"
+        },
+        "checks": [
+          "bdd_cmd",
+          "coverage_cmd"
+        ]
+      }
+    }
+  ],
+  "entries": [
+    {
+      "key": "ts-typecheck-tests",
+      "kind": "rule",
+      "priority": 8,
+      "title": "Type-check TypeScript as part of the test command",
+      "body": "Vitest, tsx and ts-node in transpile-only mode remove types without checking them, so type errors pass the tests. Run `tsc --noEmit` in the test script.",
+      "tags": [
+        "testing",
+        "typescript"
+      ]
+    },
+    {
+      "key": "ts-cucumber-tsx",
+      "kind": "rule",
+      "priority": 8,
+      "title": "Load TypeScript step definitions with NODE_OPTIONS='--import tsx'",
+      "body": "cucumber-js's `loader` option registers tsx through Node's deprecated --loader mechanism, which current tsx rejects ('tsx must be loaded with --import instead of --loader'). Use import: [...] in cucumber.js and run `NODE_OPTIONS='--import tsx' cucumber-js` (verified with Node 24, cucumber-js 11, tsx 4).",
+      "tags": [
+        "testing",
+        "typescript",
+        "bdd",
+        "cucumber"
+      ]
+    },
+    {
+      "key": "ts-cucumber-strict",
+      "kind": "guideline",
+      "priority": 6,
+      "title": "Keep cucumber-js strict",
+      "body": "strict is the default in cucumber-js and makes undefined and pending steps fail. Set it explicitly in cucumber.js so nobody turns it off by accident.",
+      "tags": [
+        "testing",
+        "typescript",
+        "bdd"
+      ]
+    },
+    {
+      "key": "ts-restore-mocks",
+      "kind": "guideline",
+      "priority": 5,
+      "title": "Restore mocks between tests",
+      "body": "restoreMocks: true in vitest.config.ts undoes vi.spyOn and vi.fn implementations after every test, so one test's stubs cannot leak into the next.",
+      "tags": [
+        "testing",
+        "typescript",
+        "mocking"
+      ]
+    }
+  ]
+}

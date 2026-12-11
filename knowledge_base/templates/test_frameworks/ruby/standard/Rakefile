@@ -1,0 +1,12 @@
+# frozen_string_literal: true
+
+# One command runs everything: `bundle exec rake` (exits non-zero on failure).
+require "rspec/core/rake_task"
+require "cucumber/rake/task"
+
+RSpec::Core::RakeTask.new(:spec)
+Cucumber::Rake::Task.new(:features)
+
+desc "Run unit specs and Cucumber features"
+task test: %i[spec features]
+task default: :test

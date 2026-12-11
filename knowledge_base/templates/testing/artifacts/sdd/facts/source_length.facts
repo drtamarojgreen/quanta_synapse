@@ -1,0 +1,14 @@
+# Facts for card measure_source_length (cards/SourceLengthCard.cpp): code in
+# over-long source files. Lines beyond max_lines in a file are excess lines;
+# the score is the share of all lines that are not excess.
+Situation: Default
+Is repo_root = ../../..
+Is roots = .
+Is extensions = .py .c .cc .cpp .h .hpp .go .rs .java .kt .js .jsx .ts .tsx .rb .php .cs .swift .sh
+Is skip_dirs = .git .hg .svn node_modules vendor build dist target out __pycache__ .venv venv .tox .mypy_cache .pytest_cache coverage
+Is exclude = tests/sorrel/sdd/
+Is max_lines = 500
+Is hard_max_lines = 2000
+Is min_score = 85
+Is weight = 1
+Is max_details = 10

@@ -1,0 +1,19 @@
+# Facts for card measure_assertion_strength (cards/WeakAssertionsCard.cpp):
+# assertions that only check truthiness, existence or non-emptiness, or cannot
+# fail, and Python tests without assertions. Only test files are scanned.
+Situation: Default
+Is repo_root = ../../..
+Is roots = .
+Is extensions = .py .c .cc .cpp .h .hpp .go .rs .java .kt .js .jsx .ts .tsx .rb .php .cs .swift
+Is skip_dirs = .git .hg .svn node_modules vendor build dist target out __pycache__ .venv venv .tox .mypy_cache .pytest_cache coverage
+Is exclude = tests/sorrel/sdd/
+# Test files: file name regex (ECMAScript).
+Is name_pattern = (^test_|_test\.|\.test\.|\.spec\.|_spec\.|^test.*\.(cpp|cc|c|h)$|Test\.|Tests\.)
+# Extra weak patterns, | separated regexes, e.g. a project's own helpers.
+# Is extra_weak_patterns = \bcheck_ok\(
+# Calls that check inside Python tests (| separated regexes), besides then_/verify_/check_/expect_ helpers.
+# Is assertion_helpers = \brun_scenario\(
+Is min_score = 80
+Is min_assertions = 1
+Is weight = 1
+Is max_details = 10

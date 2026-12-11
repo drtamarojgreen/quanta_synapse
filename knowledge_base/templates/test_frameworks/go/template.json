@@ -1,0 +1,147 @@
+{
+  "template": "test_framework_go",
+  "language": "go",
+  "version": "1",
+  "description": "Go test framework stack: the testing package with table-driven tests, and godog feature tests run inside go test",
+  "variants": [
+    {
+      "variant": "standard",
+      "name": "Go 1.22+: testing + godog",
+      "unit_framework": "testing (table-driven tests with t.Run, t.Parallel, t.TempDir)",
+      "bdd_framework": "godog v0.14 (Cucumber for Go) run from TestFeatures inside go test, with Strict: true",
+      "mocking": "Hand-written fakes for small interfaces; go.uber.org/mock (mockgen) for large interfaces",
+      "coverage": "go test -coverprofile with go tool cover",
+      "runner": "make test (go vet, then go test -race -count=1 ./...)",
+      "requirements": "Go >= 1.22 (per-iteration loop variables are relied on by parallel subtests); a C toolchain for -race; network access for go get",
+      "install_cmd": "make deps",
+      "test_cmd": "make test",
+      "bdd_cmd": "go test -count=1 ./features/...",
+      "coverage_cmd": "make coverage",
+      "when_to_use": "Go modules.",
+      "alternatives": "testify (assert/require) for terser assertions; ginkgo/gomega for a spec-style alternative to godog.",
+      "notes": "Not executed when this template was written (no Go toolchain was available). The godog API used (TestSuite, Options.Strict, Options.TestingT, ScenarioContext.Before/Step) exists in v0.14; run the verification step before relying on it.",
+      "files": {
+        "go.mod": {
+          "order": 1,
+          "kind": "config",
+          "purpose": "Module definition; `make deps` adds godog and writes go.sum."
+        },
+        "Makefile": {
+          "order": 2,
+          "kind": "runner",
+          "purpose": "deps / test / coverage targets."
+        },
+        "calculator/calculator.go": {
+          "order": 3,
+          "kind": "example",
+          "purpose": "Example production code with an injected clock interface."
+        },
+        "calculator/calculator_test.go": {
+          "order": 4,
+          "kind": "unit",
+          "purpose": "Table-driven, parallel unit tests in an external test package; fake clock; t.TempDir."
+        },
+        "features/calculator.feature": {
+          "order": 5,
+          "kind": "bdd-feature",
+          "purpose": "Gherkin scenarios including a Scenario Outline."
+        },
+        "features/features_test.go": {
+          "order": 6,
+          "kind": "bdd-steps",
+          "purpose": "godog step definitions and TestFeatures, which runs the features as subtests in strict mode."
+        }
+      },
+      "steps": [
+        {
+          "title": "Fetch test dependencies",
+          "detail": "make deps pins godog and writes go.sum; commit both go.mod and go.sum.",
+          "verify_cmd": "make deps"
+        },
+        {
+          "title": "Run all tests",
+          "detail": "make test runs go vet and go test with the race detector; -count=1 disables the test cache so every run really runs.",
+          "verify_cmd": "make test"
+        },
+        {
+          "title": "Add unit tests",
+          "detail": "Add <file>_test.go files in package <name>_test. Use table-driven tests with t.Run and call t.Parallel() where tests are independent.",
+          "verify_cmd": "go test -count=1 ./..."
+        },
+        {
+          "title": "Add features",
+          "detail": "Add .feature files to features/ and register their steps in initializeScenario. Strict: true makes undefined steps fail.",
+          "verify_cmd": "go test -count=1 ./features/..."
+        },
+        {
+          "title": "Measure coverage",
+          "detail": "-coverpkg=./... counts code exercised by the feature tests too.",
+          "verify_cmd": "make coverage"
+        }
+      ],
+      "verify": {
+        "requires": [
+          "go",
+          "make"
+        ],
+        "break": {
+          "file": "features/calculator.feature",
+          "append": "\n  Scenario: Deliberately undefined\n    Given a step that has no definition\n"
+        },
+        "checks": [
+          "bdd_cmd",
+          "coverage_cmd"
+        ]
+      }
+    }
+  ],
+  "entries": [
+    {
+      "key": "go-godog-strict",
+      "kind": "rule",
+      "priority": 9,
+      "title": "Run godog with Strict: true inside go test",
+      "body": "Without Strict, godog does not fail on undefined or pending steps. Run it from a TestFeatures function with TestingT set and fail the test when Run() returns non-zero, so `go test ./...` covers features too.",
+      "tags": [
+        "testing",
+        "go",
+        "bdd",
+        "godog"
+      ]
+    },
+    {
+      "key": "go-count-race",
+      "kind": "guideline",
+      "priority": 6,
+      "title": "Use -count=1 and -race in CI",
+      "body": "go test caches passing results; -count=1 forces a real run. -race finds data races that make tests flaky. Both are in the template's make test.",
+      "tags": [
+        "testing",
+        "go"
+      ]
+    },
+    {
+      "key": "go-table-driven",
+      "kind": "guideline",
+      "priority": 5,
+      "title": "Write table-driven tests with named subtests",
+      "body": "A slice of cases run with t.Run(tc.name, ...) gives one named subtest per case, runnable alone with -run 'TestX/name'. With Go >= 1.22 each loop iteration has its own variable, so parallel subtests can use tc directly.",
+      "tags": [
+        "testing",
+        "go"
+      ]
+    },
+    {
+      "key": "go-tempdir",
+      "kind": "guideline",
+      "priority": 5,
+      "title": "Use t.TempDir for files in tests",
+      "body": "t.TempDir() returns a fresh directory that is removed when the test and its subtests finish, so tests never share or leave files.",
+      "tags": [
+        "testing",
+        "go",
+        "isolation"
+      ]
+    }
+  ]
+}

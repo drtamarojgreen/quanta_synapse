@@ -1,0 +1,179 @@
+{
+  "template": "test_framework_base",
+  "base": true,
+  "version": "1",
+  "description": "Language-independent components, steps and rules for implementing a test framework in a project",
+  "components": [
+    {
+      "component": "runner",
+      "name": "Single test command",
+      "purpose": "One command runs every test suite (unit, BDD, integration) and is what developers, agents and CI all use.",
+      "requirements": "Exits non-zero when any test fails, when a suite cannot start, or when no tests ran. Prints a summary. Runs from a clean checkout after the documented install command.",
+      "why": "quanta_tissu's C++ test binary and BDD runner both exited 0 while tests were failing, so failures were invisible to scripts and CI."
+    },
+    {
+      "component": "unit",
+      "name": "Unit test layer",
+      "purpose": "Fast tests of single functions and classes, with one behaviour per test named after that behaviour.",
+      "requirements": "No network, no shared state between tests, runs in seconds. Data-driven tests (parametrised tables) for families of inputs.",
+      "why": "Unit tests are the cheapest way to pin behaviour and the first line of regression protection."
+    },
+    {
+      "component": "assertions",
+      "name": "Assertions with useful failure messages",
+      "purpose": "A failing assertion reports the expected and actual values and the location.",
+      "requirements": "Use the framework's comparison assertions (equality, approximate equality, exceptions) rather than bare boolean checks where possible.",
+      "why": "Several quanta_tissu tests fail with only 'Assertion failed', which makes diagnosis slow."
+    },
+    {
+      "component": "bdd",
+      "name": "Behaviour (BDD) layer",
+      "purpose": "Scenarios in Given/When/Then form describing user-visible behaviour, bound to step code.",
+      "requirements": "Strict mode: an undefined or pending step fails the scenario. Scenario Outline with Examples supported. Each scenario starts from fresh state.",
+      "why": "quanta_tissu's runner skipped undefined steps and counted them as passed; 6 steps were never executed while their scenarios reported success."
+    },
+    {
+      "component": "doubles",
+      "name": "Test doubles through dependency injection",
+      "purpose": "Replace clocks, random sources, network clients and other slow or non-deterministic dependencies in tests.",
+      "requirements": "Production code receives such dependencies through constructors or parameters. Mocks are local to the test and verify the interaction that matters.",
+      "why": "Injected dependencies keep unit tests deterministic and fast without patching globals."
+    },
+    {
+      "component": "isolation",
+      "name": "Isolation and clean state",
+      "purpose": "Every test and every run starts from the same state.",
+      "requirements": "Files go in a per-test temporary directory that is removed afterwards. Tests do not depend on execution order (random order where the framework supports it). Integration tests use throwaway services and data directories.",
+      "why": "quanta_tissu's tests wrote data into the working directory, so a second run recovered the first run's data and produced different results."
+    },
+    {
+      "component": "integration",
+      "name": "Integration harness",
+      "purpose": "Runs the code against real dependencies (databases, servers) started just for the test run.",
+      "requirements": "Starts services on free ports with temporary data, waits for readiness, always stops them, and verifies persistence by restarting where relevant.",
+      "why": "Several TissDB bugs (log replay, index recovery) only appeared after a restart and were invisible to in-process tests."
+    },
+    {
+      "component": "coverage",
+      "name": "Coverage measurement",
+      "purpose": "Shows which code the tests exercise.",
+      "requirements": "A coverage command and a minimum threshold that fails the run when coverage drops. Coverage is a guide for missing tests, not a goal in itself.",
+      "why": "A threshold stops untested code from accumulating unnoticed."
+    },
+    {
+      "component": "ci",
+      "name": "Continuous integration entry point",
+      "purpose": "CI runs exactly the single test command on every change.",
+      "requirements": "Same command and versions as local runs; dependencies pinned; the job fails on a non-zero exit.",
+      "why": "If CI runs something different from developers, failures appear in one place only."
+    }
+  ],
+  "steps": [
+    {
+      "title": "Choose the stack",
+      "detail": "Look up the language in kb_tf_languages (python3 -m quanta_synapse.knowledge_base stacks). Use the 'standard' variant unless the project restricts tools or dependencies, then use the dependency-free variant if one exists.",
+      "verify_cmd": "python3 -m quanta_synapse.knowledge_base stacks"
+    },
+    {
+      "title": "Scaffold the skeleton",
+      "detail": "Write the skeleton files for the chosen stack into the project. The example code (a small calculator) and its tests show every layer working before real code is added.",
+      "verify_cmd": "python3 -m quanta_synapse.knowledge_base scaffold <language> <project-dir> --variant <variant>"
+    },
+    {
+      "title": "Install and run the example suite",
+      "detail": "Run the stack's install_cmd, then test_cmd. Everything must pass from a clean checkout before you continue.",
+      "verify_cmd": "<test_cmd from kb_tf_languages>"
+    },
+    {
+      "title": "Prove that the suite can fail",
+      "detail": "Temporarily break one assertion and add a scenario with an undefined step. The test command must exit non-zero for each. Revert both. A suite that cannot fail protects nothing.",
+      "verify_cmd": "<test_cmd>; echo exit=$?"
+    },
+    {
+      "title": "Replace the example with real code, test-first",
+      "detail": "For each behaviour: write a failing test, make it pass, refactor. Keep the example tests' structure (fixtures, doubles, isolation) and delete the calculator once real tests exist.",
+      "verify_cmd": "<test_cmd>"
+    },
+    {
+      "title": "Describe user-visible behaviour as scenarios",
+      "detail": "Add feature files (or scenario tests) for behaviour a user or another component relies on. Keep steps reusable and anchored; share state through the scenario's context object only.",
+      "verify_cmd": "<bdd_cmd>"
+    },
+    {
+      "title": "Add integration tests where real dependencies matter",
+      "detail": "Start real services with temporary data on free ports, and restart them when testing persistence. Never point tests at shared or production data.",
+      "verify_cmd": "<test_cmd>"
+    },
+    {
+      "title": "Set a coverage threshold",
+      "detail": "Run the coverage command, look at uncovered lines for missing tests, then set the threshold slightly below the current value so it only fails on regressions.",
+      "verify_cmd": "<coverage_cmd>"
+    },
+    {
+      "title": "Wire CI to the single test command",
+      "detail": "CI installs pinned dependencies and runs test_cmd. Confirm a deliberately failing commit turns the job red.",
+      "verify_cmd": ""
+    },
+    {
+      "title": "Record the work in the knowledge base",
+      "detail": "Record the task (record-task) with the commands that matter and any lessons, so the next agent working on the project starts from them.",
+      "verify_cmd": "python3 -m quanta_synapse.knowledge_base record-task --project <project> ..."
+    }
+  ],
+  "entries": [
+    {
+      "key": "tf-exit-code", "kind": "rule", "priority": 10,
+      "title": "The test command must exit non-zero when anything fails",
+      "body": "A failing test, a suite that cannot start, a crash and an empty run (zero tests) must all give a non-zero exit status. Check it by breaking a test on purpose. Scripts, agents and CI only see the exit status.",
+      "tags": ["testing", "test-framework"]
+    },
+    {
+      "key": "tf-strict-bdd", "kind": "rule", "priority": 10,
+      "title": "Run BDD suites in strict mode",
+      "body": "An undefined or pending step must fail its scenario. Otherwise scenarios report success without running. Use the framework's strict option (cucumber --strict, behat --strict, godog Strict, pytest-bdd default, cucumber-js strict) and check by adding an undefined step.",
+      "tags": ["testing", "test-framework", "bdd"]
+    },
+    {
+      "key": "tf-isolation", "kind": "rule", "priority": 9,
+      "title": "Every test and every run starts from clean state",
+      "body": "Write files only to a per-test temporary directory, create fresh objects per test, and use throwaway services for integration tests. Running the suite twice in a row must give the same result.",
+      "tags": ["testing", "test-framework", "isolation"]
+    },
+    {
+      "key": "tf-determinism", "kind": "rule", "priority": 9,
+      "title": "Tests must be deterministic",
+      "body": "Inject clocks, random sources and network clients so tests control them. When tests run in random order, print the seed so a failure can be reproduced. A flaky test is a failing test.",
+      "tags": ["testing", "test-framework"]
+    },
+    {
+      "key": "tf-single-command", "kind": "instruction", "priority": 8,
+      "title": "Expose one documented command that runs all tests",
+      "body": "Document install_cmd and test_cmd in the project README and register them with the knowledge base project (project <name> --test-cmd ...). Agents should never have to guess how to run the tests.",
+      "tags": ["testing", "test-framework", "knowledge-base"]
+    },
+    {
+      "key": "tf-start-from-template", "kind": "instruction", "priority": 7,
+      "title": "Start new test setups from the knowledge base skeletons",
+      "body": "Run `python3 -m quanta_synapse.knowledge_base stacks` to list stacks and `scaffold <language> <dir>` to write a working skeleton, then follow the steps in kb_tf_steps for the language and for '*'.",
+      "tags": ["testing", "test-framework", "knowledge-base"]
+    },
+    {
+      "key": "tf-behaviour-names", "kind": "guideline", "priority": 6,
+      "title": "Name tests after the behaviour they check",
+      "body": "'divide by zero raises DivisionByZero' says what broke when it fails; 'test_divide_2' does not. One behaviour per test keeps failures specific.",
+      "tags": ["testing", "test-framework"]
+    },
+    {
+      "key": "tf-pin-versions", "kind": "guideline", "priority": 6,
+      "title": "Pin test dependency versions",
+      "body": "Use lock files (package-lock.json, Gemfile.lock, composer.lock, go.sum, a constraints file for pip) or pinned tags (CMake FetchContent) so local runs and CI use the same versions.",
+      "tags": ["testing", "test-framework", "dependencies"]
+    },
+    {
+      "key": "tf-dependency-free", "kind": "suggestion", "priority": 4,
+      "title": "Use the dependency-free variant when tools are restricted",
+      "body": "Projects under SDD tool restrictions (for example quanta_tissu: g++, make, python3 only) or without network access can use the C++ 'minimal' and Python 'stdlib' variants, which need nothing beyond the compiler or interpreter.",
+      "tags": ["testing", "test-framework", "sdd"]
+    }
+  ]
+}

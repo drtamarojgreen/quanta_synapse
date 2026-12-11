@@ -1,0 +1,533 @@
+{
+  "template": "task_budgeting",
+  "version": "3",
+  "description": "Estimating how long tasks take and prioritising them by value per unit of time",
+  "collections": {
+    "kb_budget_sizes": [
+      {
+        "size": "XS",
+        "min_minutes": 1,
+        "typical_minutes": 10,
+        "max_minutes": 15,
+        "description": "One obvious change or lookup.",
+        "signals": "You know the exact place to change; no design decision; no new test needed beyond running the existing ones.",
+        "examples": "Fix a typo or configuration value; answer a question from the knowledge base or docs.",
+        "action": "Do it now; planning would cost more than the task."
+      },
+      {
+        "size": "S",
+        "min_minutes": 15,
+        "typical_minutes": 40,
+        "max_minutes": 60,
+        "description": "One focused change in one place, covered by existing tests.",
+        "signals": "One or two files; the behaviour to change is clear; a test exists or is easy to add.",
+        "examples": "Fix a failing test with a clear error; add an option to an existing command.",
+        "action": "Estimate, do, record the actual time."
+      },
+      {
+        "size": "M",
+        "min_minutes": 60,
+        "typical_minutes": 150,
+        "max_minutes": 240,
+        "description": "A feature or fix across a few files, with new tests.",
+        "signals": "Several files; some design choices; new tests and documentation needed.",
+        "examples": "Add a command with tests and docs; set up a test framework from a knowledge base stack.",
+        "action": "Write a short plan of 3-7 steps; check progress at half the estimate."
+      },
+      {
+        "size": "L",
+        "min_minutes": 240,
+        "typical_minutes": 600,
+        "max_minutes": 960,
+        "description": "A cross-cutting change over several components, up to two days.",
+        "signals": "Several components or languages; persistence, concurrency or compatibility concerns; verification takes real time.",
+        "examples": "A new knowledge base template family with verification; storage-engine fixes with recovery tests.",
+        "action": "Decompose into S and M tasks, estimate those, add a 20-30% buffer to the plan."
+      },
+      {
+        "size": "XL",
+        "min_minutes": 960,
+        "typical_minutes": 1920,
+        "max_minutes": 2400,
+        "description": "Too large or too uncertain to estimate directly.",
+        "signals": "More than two days, or the approach is not known yet.",
+        "examples": "A new subsystem; a migration across many repositories.",
+        "action": "Split before starting: time-box a spike to remove the main unknowns, then estimate the parts."
+      }
+    ],
+    "kb_budget_factors": [
+      {
+        "factor": "unfamiliar_codebase",
+        "multiplier": 1.5,
+        "name": "Unfamiliar codebase",
+        "applies_when": "You have not worked in this repository or component before.",
+        "why": "Time goes into finding conventions, build steps and where things live."
+      },
+      {
+        "factor": "unclear_requirements",
+        "multiplier": 1.5,
+        "name": "Unclear requirements",
+        "applies_when": "The expected result is ambiguous or may change.",
+        "why": "Rework after clarification. Prefer asking first; the factor covers what remains."
+      },
+      {
+        "factor": "no_tests",
+        "multiplier": 1.4,
+        "name": "No existing tests",
+        "applies_when": "The code you change has no tests to catch regressions.",
+        "why": "A safety net must be built before or alongside the change."
+      },
+      {
+        "factor": "external_dependency",
+        "multiplier": 1.3,
+        "name": "External dependency",
+        "applies_when": "Network services, third-party APIs or package installs are involved.",
+        "why": "Outages, rate limits and version surprises add waiting and debugging."
+      },
+      {
+        "factor": "environment_setup",
+        "multiplier": 1.3,
+        "name": "Environment setup",
+        "applies_when": "Toolchains or services must be installed or built first.",
+        "why": "Builds and installs take time and fail in environment-specific ways."
+      },
+      {
+        "factor": "cross_language",
+        "multiplier": 1.3,
+        "name": "Several languages",
+        "applies_when": "The change spans more than one language or runtime.",
+        "why": "Each side needs its own build, tests and conventions, plus integration."
+      },
+      {
+        "factor": "persistence_or_migration",
+        "multiplier": 1.4,
+        "name": "Persistence or data migration",
+        "applies_when": "Stored data formats, recovery or migrations are affected.",
+        "why": "Restart and upgrade paths need their own tests; mistakes damage data."
+      },
+      {
+        "factor": "concurrency",
+        "multiplier": 1.5,
+        "name": "Concurrency",
+        "applies_when": "Threads, async code or shared state are involved.",
+        "why": "Failures are intermittent and hard to reproduce."
+      },
+      {
+        "factor": "approval_wait",
+        "multiplier": 1.2,
+        "name": "Waiting for people",
+        "applies_when": "Reviews, approvals or answers from others are needed.",
+        "why": "Waiting time stretches the elapsed duration."
+      },
+      {
+        "factor": "done_before",
+        "multiplier": 0.7,
+        "name": "Similar task done before",
+        "applies_when": "A comparable task was completed recently in the same codebase.",
+        "why": "Known path; fewer surprises."
+      },
+      {
+        "factor": "template_available",
+        "multiplier": 0.8,
+        "name": "Template or scaffold available",
+        "applies_when": "A knowledge base template or skeleton covers the work.",
+        "why": "Structure and pitfalls are already solved."
+      },
+      {
+        "factor": "well_specified",
+        "multiplier": 0.85,
+        "name": "Well specified with examples",
+        "applies_when": "Requirements come with examples or acceptance tests.",
+        "why": "Less ambiguity and a ready definition of done."
+      }
+    ],
+    "kb_budget_baselines": [
+      {
+        "task_type": "Look up a fact or convention",
+        "size": "XS",
+        "typical_minutes": 5,
+        "notes": "Search the knowledge base first: briefing, find --text."
+      },
+      {
+        "task_type": "Fix a failing test with a clear error message",
+        "size": "S",
+        "typical_minutes": 30,
+        "notes": "Longer if the failure is intermittent (add concurrency)."
+      },
+      {
+        "task_type": "Fix a bug with a reliable reproducer",
+        "size": "M",
+        "typical_minutes": 90,
+        "notes": "Includes writing the regression test."
+      },
+      {
+        "task_type": "Investigate a bug without a reproducer",
+        "size": "L",
+        "typical_minutes": 480,
+        "notes": "Time-box the investigation (e.g. 2h), then re-estimate with what you learned."
+      },
+      {
+        "task_type": "Add a command or endpoint with tests and documentation",
+        "size": "M",
+        "typical_minutes": 150,
+        "notes": "Documentation and tests are usually a third of the time."
+      },
+      {
+        "task_type": "Write documentation for an existing feature",
+        "size": "S",
+        "typical_minutes": 45,
+        "notes": "Verify every command you document by running it."
+      },
+      {
+        "task_type": "Review a medium-sized change",
+        "size": "S",
+        "typical_minutes": 45,
+        "notes": "Run the tests; read the diff twice."
+      },
+      {
+        "task_type": "Upgrade a dependency by a major version",
+        "size": "M",
+        "typical_minutes": 180,
+        "notes": "Apply external_dependency; read the changelog first."
+      },
+      {
+        "task_type": "Set up a test framework from a knowledge base stack",
+        "size": "M",
+        "typical_minutes": 90,
+        "notes": "Apply template_available; installing packages may dominate."
+      },
+      {
+        "task_type": "Create a knowledge base template with verification",
+        "size": "L",
+        "typical_minutes": 480,
+        "notes": "Verification finds real problems; budget for fixing them."
+      },
+      {
+        "task_type": "Fix storage or recovery bugs with restart tests",
+        "size": "L",
+        "typical_minutes": 720,
+        "notes": "Apply persistence_or_migration; test old data as well as new."
+      }
+    ],
+    "kb_budget_methods": [
+      {
+        "method": "reference_class",
+        "kind": "estimation",
+        "name": "Reference class",
+        "formula": "estimate = median actual time of similar recorded tasks",
+        "when_to_use": "First choice whenever similar tasks were recorded.",
+        "how": "Search recorded tasks (tasks --text ...) and kb_budget_baselines for comparable work; use their actual times, not their estimates."
+      },
+      {
+        "method": "size_class",
+        "kind": "estimation",
+        "name": "Size class",
+        "formula": "range = kb_budget_sizes[size] (min, typical, max)",
+        "when_to_use": "Quick estimates when no close reference exists.",
+        "how": "Match the task against the signals of each size; `estimate --size M`."
+      },
+      {
+        "method": "three_point",
+        "kind": "estimation",
+        "name": "Three-point (PERT)",
+        "formula": "expected = (O + 4M + P) / 6; spread = (P - O) / 6",
+        "when_to_use": "Uncertain tasks where optimistic and pessimistic outcomes differ a lot.",
+        "how": "Name the optimistic, most likely and pessimistic durations; `estimate --three-point 30m 1h 3h`."
+      },
+      {
+        "method": "decomposition",
+        "kind": "estimation",
+        "name": "Decomposition",
+        "formula": "total = sum of parts + 20-30% integration buffer",
+        "when_to_use": "L and XL tasks.",
+        "how": "Split until every part is S or M, estimate each, and add the buffer once for the whole plan."
+      },
+      {
+        "method": "factors",
+        "kind": "estimation",
+        "name": "Adjustment factors",
+        "formula": "estimate x product of kb_budget_factors multipliers",
+        "when_to_use": "When risks such as an unfamiliar codebase or missing tests apply.",
+        "how": "`estimate --size M --factor unfamiliar_codebase --factor no_tests`. A combined factor of 2.5 or more means: spike or split first."
+      },
+      {
+        "method": "calibration",
+        "kind": "estimation",
+        "name": "Calibration",
+        "formula": "estimate x median(actual / estimate) of recorded tasks",
+        "when_to_use": "Always, once at least 5 tasks with estimates and actual times are recorded.",
+        "how": "`estimate` applies it automatically (project first, then all projects); `calibration` shows the ratios by size."
+      },
+      {
+        "method": "wsjf",
+        "kind": "prioritization",
+        "name": "Weighted shortest job first",
+        "formula": "score = (value + urgency + tasks unblocked) / estimated hours",
+        "when_to_use": "Ordering a backlog when time is the constraint.",
+        "how": "Give each task value (0-10), urgency (0-10) and an estimate; `prioritize tasks.ods --budget 4h`."
+      },
+      {
+        "method": "blockers_first",
+        "kind": "prioritization",
+        "name": "Blockers first",
+        "formula": "a task is ready only when its dependencies are done",
+        "when_to_use": "Always: work that unblocks others multiplies its value.",
+        "how": "List depends_on for each task; prioritize schedules dependencies first and counts unblocked tasks in the score."
+      },
+      {
+        "method": "quick_wins",
+        "kind": "prioritization",
+        "name": "Quick wins",
+        "formula": "high value and size XS/S",
+        "when_to_use": "Short or fragmented time; starting a session.",
+        "how": "Small high-value tasks score highly in WSJF already; take them when the remaining budget is short."
+      },
+      {
+        "method": "risk_first",
+        "kind": "prioritization",
+        "name": "Risk first",
+        "formula": "do the most uncertain part of a plan first",
+        "when_to_use": "L and XL plans.",
+        "how": "Schedule the spike or riskiest step early, so surprises surface while there is time to re-plan."
+      },
+      {
+        "method": "budget_fit",
+        "kind": "prioritization",
+        "name": "Fit the budget",
+        "formula": "schedule in priority order while the estimate fits the remaining time",
+        "when_to_use": "Planning a session with a fixed amount of time.",
+        "how": "`prioritize --budget`; deferred tasks are reported with the reason. Do not start a task that cannot be finished or safely paused within the budget."
+      },
+      {
+        "method": "checkpoint",
+        "kind": "control",
+        "name": "Checkpoint at half the estimate",
+        "formula": "at 50% of the estimate: on track? at 150%: stop and re-plan",
+        "when_to_use": "Every task of size M or larger.",
+        "how": "At the halfway point compare progress with the plan; at 1.5x the estimate stop, report and decide to continue, split or drop."
+      },
+      {
+        "method": "timebox",
+        "kind": "control",
+        "name": "Time-box",
+        "formula": "fixed budget for exploration, then decide",
+        "when_to_use": "Investigations, spikes and anything without a known approach.",
+        "how": "Set the box before starting (for example 1h); when it ends, write down what was learned and estimate the rest."
+      },
+      {
+        "method": "record_actuals",
+        "kind": "control",
+        "name": "Record estimate and actual",
+        "formula": "every task: estimate before, actual after",
+        "when_to_use": "Always; calibration depends on it.",
+        "how": "`record-task ... --size M --estimate-minutes 150 --actual-minutes 210` (or --started-at)."
+      }
+    ]
+  },
+  "entries": [
+    {
+      "key": "budget-estimate-first",
+      "kind": "rule",
+      "priority": 9,
+      "title": "Estimate every task before starting it",
+      "body": "Write down a size or a range before starting (estimate --size/--three-point), and record it with the task (record-task --size --estimate-minutes). Estimates made after the work are not estimates.",
+      "tags": [
+        "budgeting",
+        "estimation"
+      ]
+    },
+    {
+      "key": "budget-record-actuals",
+      "kind": "rule",
+      "priority": 9,
+      "title": "Record the actual time of every task",
+      "body": "Record --actual-minutes (or --started-at) with each task. Calibration of future estimates depends on comparing estimates with actual times.",
+      "tags": [
+        "budgeting",
+        "estimation",
+        "knowledge-base"
+      ]
+    },
+    {
+      "key": "budget-record-raw-estimate",
+      "kind": "rule",
+      "priority": 8,
+      "title": "Record the uncalibrated estimate with each task",
+      "body": "Calibration compares actual times with estimates. Record the estimate before calibration (estimate --no-calibration, or the size class's typical time with factors); recording calibrated estimates feeds calibration back into itself and blurs the ratios. Use the calibrated figure for planning only.",
+      "tags": [
+        "budgeting",
+        "estimation"
+      ]
+    },
+    {
+      "key": "budget-split-xl",
+      "kind": "rule",
+      "priority": 8,
+      "title": "Split XL tasks before starting them",
+      "body": "A task expected to take more than two days, or with a combined risk factor of 2.5 or more, cannot be estimated reliably. Time-box a spike to remove the biggest unknown, then estimate the parts.",
+      "tags": [
+        "budgeting",
+        "estimation"
+      ]
+    },
+    {
+      "key": "budget-stop-at-150",
+      "kind": "rule",
+      "priority": 8,
+      "title": "Stop and re-plan when a task reaches 1.5 times its estimate",
+      "body": "Check progress at half the estimate. At 1.5x, stop, tell the person you work for what you found, and decide together whether to continue, split or drop the task.",
+      "tags": [
+        "budgeting",
+        "estimation"
+      ]
+    },
+    {
+      "key": "budget-timebox-unknowns",
+      "kind": "rule",
+      "priority": 8,
+      "title": "Time-box investigations",
+      "body": "Work without a known approach (debugging without a reproducer, evaluating options) gets a fixed time box. When it ends, record what was learned and estimate the remaining work.",
+      "tags": [
+        "budgeting",
+        "estimation"
+      ]
+    },
+    {
+      "key": "budget-ranges",
+      "kind": "guideline",
+      "priority": 7,
+      "title": "Give estimates as ranges",
+      "body": "Report 'about 2h, between 1h and 4h' rather than '2h'. The range carries the uncertainty that a single number hides.",
+      "tags": [
+        "budgeting",
+        "estimation"
+      ]
+    },
+    {
+      "key": "budget-include-verification",
+      "kind": "guideline",
+      "priority": 7,
+      "title": "Include verification in every estimate",
+      "body": "Building, running tests, checking that failures are reported and fixing what verification finds is part of the task. For tested changes it is often a third to a half of the total.",
+      "tags": [
+        "budgeting",
+        "estimation",
+        "testing"
+      ]
+    },
+    {
+      "key": "budget-value-per-hour",
+      "kind": "guideline",
+      "priority": 7,
+      "title": "Prioritise by value per hour, blockers first",
+      "body": "Order work by (value + urgency + tasks unblocked) / estimated hours, and schedule a task only after the tasks it depends on. `prioritize <tasks.ods|json|csv> --budget <time>` does both.",
+      "tags": [
+        "budgeting",
+        "prioritization"
+      ]
+    },
+    {
+      "key": "budget-plan-buffer",
+      "kind": "guideline",
+      "priority": 6,
+      "title": "Add buffer to the plan, not to each task",
+      "body": "Estimate tasks at their expected time and add 20-30% once for the whole plan. Padding each task inflates the plan and hides which tasks overran.",
+      "tags": [
+        "budgeting",
+        "estimation"
+      ]
+    },
+    {
+      "key": "budget-reference-first",
+      "kind": "guideline",
+      "priority": 6,
+      "title": "Prefer reference-class estimates",
+      "body": "The actual time of similar past tasks beats intuition. Search recorded tasks and kb_budget_baselines first, then fall back to size classes or three-point estimates.",
+      "tags": [
+        "budgeting",
+        "estimation"
+      ]
+    },
+    {
+      "key": "budget-waiting-separate",
+      "kind": "guideline",
+      "priority": 5,
+      "title": "Count waiting time separately from working time",
+      "body": "Package installs, CI runs and waiting for reviews stretch the elapsed time but not the effort. Estimate both when a deadline matters.",
+      "tags": [
+        "budgeting",
+        "estimation"
+      ]
+    },
+    {
+      "key": "budget-review-calibration",
+      "kind": "suggestion",
+      "priority": 4,
+      "title": "Review calibration and tune the size classes",
+      "body": "Run `calibration` regularly. If actual/estimate ratios stay far from 1 for a size class, adjust typical_minutes in the task_budgeting template and reinstall it.",
+      "tags": [
+        "budgeting",
+        "estimation",
+        "knowledge-base"
+      ]
+    },
+    {
+      "key": "budget-plan-in-calc",
+      "kind": "suggestion",
+      "priority": 4,
+      "title": "Plan sessions from a Calc task list",
+      "body": "Keep a 'tasks' sheet with id, title, value, urgency, size or estimate_minutes and depends_on columns, and run `prioritize tasks.ods --budget 1d` to get the order and what fits.",
+      "tags": [
+        "budgeting",
+        "prioritization",
+        "odf"
+      ]
+    },
+    {
+      "key": "budget-timer-from-start",
+      "kind": "instruction",
+      "priority": 8,
+      "title": "Start a timer when work on a task begins and record the task with it",
+      "body": "Run `timer start <task-id>` before reading or planning, and `record-task ... --id <task-id> --timer <task-id>` at the end; the record then carries start, end, active, waiting and elapsed time. Starting the clock at the first command misses planning: in the quanta_synapse SDD session, 17% of the elapsed time fell outside recorded tasks.",
+      "tags": [
+        "budgeting",
+        "estimation",
+        "time-tracking"
+      ]
+    },
+    {
+      "key": "budget-wait-with-exec",
+      "kind": "guideline",
+      "priority": 6,
+      "title": "Wrap long commands in timer exec instead of switching segments by hand",
+      "body": "`timer exec <id> -- <command>` counts the command as waiting time and returns to active afterwards, even when the command fails. Switching by hand is easy to forget: a forgotten resume booked 2.4 minutes of active work as waiting.",
+      "tags": [
+        "budgeting",
+        "time-tracking"
+      ]
+    },
+    {
+      "key": "budget-overhead-buffer",
+      "kind": "guideline",
+      "priority": 6,
+      "title": "Size the plan buffer from measured overhead",
+      "body": "`time-report --project <p> --since <session start>` shows the share of elapsed time outside recorded tasks. Use it as the plan-level buffer instead of a fixed 20-30% once enough sessions are recorded.",
+      "tags": [
+        "budgeting",
+        "estimation",
+        "time-tracking"
+      ]
+    },
+    {
+      "key": "budget-verify-clock",
+      "kind": "guideline",
+      "priority": 5,
+      "title": "Check the clock against a reference where machines can suspend",
+      "body": "On laptops, suspended VMs or checkpointed containers the local clock can stand still. Start and stop timers with --check-clock (reference: QS_KB_TIME_REFERENCE) so lost time is detected and added back. Measure before assuming: an untested suspicion that the sandbox clock paused between commands turned out to be wrong (drift -0.14s over 100s).",
+      "tags": [
+        "budgeting",
+        "time-tracking"
+      ]
+    }
+  ]
+}

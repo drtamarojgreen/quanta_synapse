@@ -1,0 +1,29 @@
+# Facts for card measure_hardcoded_values (cards/HardcodedValuesCard.cpp) in a
+# mobile app repository: Android (Kotlin/Java), iOS (Swift/Objective-C),
+# Flutter (Dart) or React Native (TypeScript/JavaScript). Replace
+# tests/sorrel/sdd/facts/hardcoded_values.facts with it and adjust roots.
+Situation: Default
+Is repo_root = ../../..
+# Keep the roots that exist: a missing root fails the card.
+Is roots = app/src/main lib src ios
+Is extensions = .kt .kts .java .swift .m .mm .dart .ts .tsx .js .jsx
+Is skip_dirs = .git build .gradle .idea .cxx Pods DerivedData .dart_tool .symlinks node_modules .expo generated
+# Test sources hold literal fixtures on purpose; generated code is not written by hand.
+Is exclude = tests/sorrel/sdd/ /test/ /androidTest/ /Tests/ UITests/ __tests__/ .g.dart .freezed.dart R.java BuildConfig
+# Platform identifiers that look like URLs but are names, not endpoints.
+Is allowed = schemas.android.com|www.apple.com/DTDs|www.w3.org
+Is allowed_numbers = 0 1 2 -1 10 100 1000 0.0 0.5 1.0 100.0 1000.0 200 201 204 400 404 500
+# UI code is full of sizes and durations; count them at a lower weight and move
+# repeated ones into design tokens (dimens.xml, a Theme/Spacing type).
+Is weight_credentials = 10
+Is weight_urls = 2
+Is weight_ips = 2
+Is weight_paths = 3
+Is weight_ports = 2
+Is weight_magic_numbers = 0.25
+Is full_score_density = 2
+Is zero_score_density = 40
+Is min_score = 70
+Is max_credentials = 0
+Is weight = 1
+Is max_details = 10

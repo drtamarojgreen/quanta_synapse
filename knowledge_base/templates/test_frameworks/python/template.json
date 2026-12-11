@@ -1,0 +1,234 @@
+{
+  "template": "test_framework_python",
+  "language": "python",
+  "version": "1",
+  "description": "Python test framework stacks: pytest with pytest-bdd, pytest-cov and pytest-mock, and a standard-library-only unittest setup",
+  "variants": [
+    {
+      "variant": "standard",
+      "name": "Python 3.9+: pytest + pytest-bdd",
+      "unit_framework": "pytest (fixtures, parametrize, approx, raises)",
+      "bdd_framework": "pytest-bdd: Gherkin feature files bound to step functions; scenarios run as pytest tests",
+      "mocking": "pytest-mock (mocker fixture, wraps unittest.mock)",
+      "coverage": "pytest-cov (coverage.py) with fail_under in pyproject.toml",
+      "runner": "python -m pytest (unit tests and scenarios in one run)",
+      "requirements": "Python >= 3.9, pip and venv; network access to install the test extras",
+      "install_cmd": "python3 -m venv .venv && .venv/bin/pip install -q -e '.[test]'",
+      "test_cmd": ".venv/bin/python -m pytest",
+      "bdd_cmd": ".venv/bin/python -m pytest tests/step_defs",
+      "coverage_cmd": ".venv/bin/python -m pytest --cov --cov-report=term-missing",
+      "when_to_use": "Python projects that can install test dependencies.",
+      "alternatives": "behave for BDD in a separate runner; the 'stdlib' variant when no dependencies are allowed.",
+      "notes": "src layout with an editable install, so tests import the package the same way users do.",
+      "files": {
+        "pyproject.toml": {
+          "order": 1,
+          "kind": "config",
+          "purpose": "Package metadata, test extras, pytest strict options, feature directory and coverage threshold."
+        },
+        "src/{{project}}/__init__.py": {
+          "order": 2,
+          "kind": "example",
+          "purpose": "Example package exports."
+        },
+        "src/{{project}}/calculator.py": {
+          "order": 3,
+          "kind": "example",
+          "purpose": "Example production code with an injected clock dependency."
+        },
+        "tests/conftest.py": {
+          "order": 4,
+          "kind": "support",
+          "purpose": "Shared fixtures; runs every test in its own temporary working directory."
+        },
+        "tests/unit/test_calculator.py": {
+          "order": 5,
+          "kind": "unit",
+          "purpose": "Unit tests: parametrize, approx, raises, mocker, tmp_path."
+        },
+        "tests/features/calculator.feature": {
+          "order": 6,
+          "kind": "bdd-feature",
+          "purpose": "Gherkin scenarios including a Scenario Outline."
+        },
+        "tests/step_defs/test_calculator_steps.py": {
+          "order": 7,
+          "kind": "bdd-steps",
+          "purpose": "pytest-bdd step definitions; scenarios() turns each scenario into a test."
+        }
+      },
+      "steps": [
+        {
+          "title": "Create the virtual environment and install",
+          "detail": "Install the package in editable mode with the test extras.",
+          "verify_cmd": "python3 -m venv .venv && .venv/bin/pip install -e '.[test]'"
+        },
+        {
+          "title": "Run all tests",
+          "detail": "pytest runs unit tests and scenarios. Exit status 5 means no tests were collected, which also counts as failure.",
+          "verify_cmd": ".venv/bin/python -m pytest"
+        },
+        {
+          "title": "Add scenarios",
+          "detail": "Add .feature files under tests/features and a tests/step_defs/test_<area>_steps.py module that calls scenarios('<area>.feature'). Use parsers.parse for parameters.",
+          "verify_cmd": ".venv/bin/python -m pytest tests/step_defs"
+        },
+        {
+          "title": "Measure coverage",
+          "detail": "fail_under in pyproject.toml makes the coverage run fail below the threshold.",
+          "verify_cmd": ".venv/bin/python -m pytest --cov --cov-report=term-missing"
+        }
+      ],
+      "verify": {
+        "requires": [
+          "python3"
+        ],
+        "break": {
+          "file": "tests/features/calculator.feature",
+          "append": "\n  Scenario: Deliberately undefined\n    Given a step that has no definition\n"
+        },
+        "checks": [
+          "bdd_cmd",
+          "coverage_cmd"
+        ]
+      }
+    },
+    {
+      "variant": "stdlib",
+      "name": "Python 3.9+: unittest only (no dependencies)",
+      "unit_framework": "unittest (TestCase, subTest, assertRaisesRegex)",
+      "bdd_framework": "Scenario test methods built from given_/when_/then_ step helpers that report the step trail on failure",
+      "mocking": "unittest.mock",
+      "coverage": "None in the standard library; use `python3 -m trace --count --missing` for a rough view, or add coverage.py when dependencies are allowed",
+      "runner": "python3 run_tests.py (fails when a test fails or when no tests were found)",
+      "requirements": "Python >= 3.9 only",
+      "install_cmd": "",
+      "test_cmd": "python3 run_tests.py",
+      "bdd_cmd": "python3 run_tests.py -k scenario",
+      "coverage_cmd": "python3 -m trace --count --missing --summary run_tests.py",
+      "when_to_use": "Projects that must not add dependencies (for example quanta_synapse, which uses only the standard library).",
+      "alternatives": "The 'standard' variant once dependencies are acceptable.",
+      "notes": "Before Python 3.12, `python -m unittest` exits 0 when no tests are found; run_tests.py treats that as a failure.",
+      "files": {
+        "run_tests.py": {
+          "order": 1,
+          "kind": "runner",
+          "purpose": "Discovers and runs tests/, adds src/ to the import path, fails on zero tests."
+        },
+        "src/{{project}}/__init__.py": {
+          "order": 2,
+          "kind": "example",
+          "purpose": "Example package exports."
+        },
+        "src/{{project}}/calculator.py": {
+          "order": 3,
+          "kind": "example",
+          "purpose": "Example production code with an injected clock dependency."
+        },
+        "tests/test_calculator.py": {
+          "order": 4,
+          "kind": "unit",
+          "purpose": "Unit tests with subTest, mock and a temporary directory."
+        },
+        "tests/test_calculator_scenarios.py": {
+          "order": 5,
+          "kind": "bdd-steps",
+          "purpose": "BDD-style scenarios from step helper methods."
+        }
+      },
+      "steps": [
+        {
+          "title": "Run all tests",
+          "detail": "No installation needed.",
+          "verify_cmd": "python3 run_tests.py"
+        },
+        {
+          "title": "Add tests",
+          "detail": "Add tests/test_<area>.py modules with unittest.TestCase classes; they are discovered automatically.",
+          "verify_cmd": "python3 run_tests.py"
+        },
+        {
+          "title": "Write scenarios",
+          "detail": "Subclass Scenario, add given_/when_/then_ helpers that call self.step(...), and compose them in test_ methods.",
+          "verify_cmd": "python3 run_tests.py -k scenario"
+        }
+      ],
+      "verify": {
+        "requires": [
+          "python3"
+        ],
+        "break": {
+          "file": "tests/test_calculator.py",
+          "append": "\n\nclass DeliberatelyFailing(unittest.TestCase):\n    def test_fails(self):\n        self.assertEqual(1, 2)\n"
+        },
+        "checks": [
+          "bdd_cmd",
+          "coverage_cmd"
+        ]
+      }
+    }
+  ],
+  "entries": [
+    {
+      "key": "py-bdd-collected-module",
+      "kind": "rule",
+      "priority": 9,
+      "title": "Call pytest-bdd scenarios() from a module pytest collects",
+      "body": "Scenarios only run when scenarios('<file>.feature') is called in a module whose name matches pytest's test file pattern (test_*.py). A step module named calculator_steps.py is never collected, so its scenarios silently do not run.",
+      "tags": [
+        "testing",
+        "python",
+        "bdd",
+        "pytest"
+      ]
+    },
+    {
+      "key": "py-strict-config",
+      "kind": "guideline",
+      "priority": 6,
+      "title": "Keep pytest's strict options on",
+      "body": "addopts = \"-ra --strict-markers --strict-config\" turns misspelt markers and configuration keys into errors instead of silently ignoring them, and -ra lists skipped and failed tests at the end.",
+      "tags": [
+        "testing",
+        "python",
+        "pytest"
+      ]
+    },
+    {
+      "key": "py-src-layout",
+      "kind": "guideline",
+      "priority": 5,
+      "title": "Use a src layout with an editable install for tests",
+      "body": "With code in src/<package> and `pip install -e .[test]`, tests import the package the way users do, and cannot accidentally import files from the repository root.",
+      "tags": [
+        "testing",
+        "python",
+        "packaging"
+      ]
+    },
+    {
+      "key": "py-unittest-empty-run",
+      "kind": "rule",
+      "priority": 8,
+      "title": "Make unittest runs fail when no tests were found",
+      "body": "Before Python 3.12, `python -m unittest` exits 0 when discovery finds nothing (for example after a typo in a file name). Check suite.countTestCases() in the runner, as the stdlib variant's run_tests.py does.",
+      "tags": [
+        "testing",
+        "python",
+        "unittest"
+      ]
+    },
+    {
+      "key": "py-mock-autospec",
+      "kind": "guideline",
+      "priority": 5,
+      "title": "Prefer injected doubles; use autospec when patching",
+      "body": "Pass doubles through constructors. When patching is unavoidable, use mocker.patch(..., autospec=True) or create_autospec so calls with wrong signatures fail instead of passing.",
+      "tags": [
+        "testing",
+        "python",
+        "mocking"
+      ]
+    }
+  ]
+}

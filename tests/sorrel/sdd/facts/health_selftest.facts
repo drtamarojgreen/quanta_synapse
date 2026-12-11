@@ -1,0 +1,10 @@
+# Facts for card measure_health_card_detection (cards/HealthSelfTestCard.cpp):
+# the health cards must find every finding planted in its fixtures and nothing
+# in the clean fixtures. It reads the other cards' facts from facts_dir.
+Situation: Default
+Is facts_dir = facts
+Is min_score = 100
+Is max_false_positives = 0
+# Not a health score of the codebase: it does not count towards overall health.
+Is weight = 0
+Is baseline_detection_score = 100.0

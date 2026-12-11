@@ -1,0 +1,17 @@
+# Facts for card measure_project_structure (cards/ProjectStructureCard.cpp):
+# quanta_synapse's dependency rules and the consistency of generated
+# templates and shared SDD tooling (sdd_restrictions.md sections 1 and 3).
+Situation: Default
+Is repo_root = ../../..
+Is dependency_checks = stdlib-only cpp-dependency-free
+Is generators = knowledge_base/templates/build_json_templates.py knowledge_base/templates/test_frameworks/build.py knowledge_base/templates/testing/sync_artifacts.py
+Is templates_dir = knowledge_base/templates
+# Shared tooling in this suite and the artifact it is installed from (artifact:path in this directory).
+Is tooling_source = knowledge_base/templates/testing/artifacts/sdd
+Is tooling_files = card_runner.cpp:card_runner.cpp Makefile:Makefile detect_facts.sh:detect_facts.sh gitignore:.gitignore sdd_health.h:cards/sdd_health.h PlaceholdersCard.cpp:cards/PlaceholdersCard.cpp HardcodedValuesCard.cpp:cards/HardcodedValuesCard.cpp SourceLengthCard.cpp:cards/SourceLengthCard.cpp WeakAssertionsCard.cpp:cards/WeakAssertionsCard.cpp ErrorHandlingCard.cpp:cards/ErrorHandlingCard.cpp HealthSelfTestCard.cpp:cards/HealthSelfTestCard.cpp
+Is min_score = 100
+Is max_dependency_violations = 0
+Is min_detection_rate = 100
+Is weight = 1
+Is max_details = 10
+Is baseline_structure_consistency_score = 100.0

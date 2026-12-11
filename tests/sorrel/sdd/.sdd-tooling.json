@@ -1,0 +1,13 @@
+{
+  "tests/sorrel/sdd/.gitignore": "30bf204a9bd341519620d5c0c04d10b8a9044c3822a07a6130606859355543cb",
+  "tests/sorrel/sdd/Makefile": "e2ff60547d28103ca0ff7cb500592401b788185fe0b3f58926845e476277dd93",
+  "tests/sorrel/sdd/card_runner.cpp": "5b90f6ddf7777f79901903910b3b8596d10ce7cc81c15fd65963aa5bf2166491",
+  "tests/sorrel/sdd/cards/ErrorHandlingCard.cpp": "4d2c6cdafcd2ee2c2823165a4e13ed7c23db126ce324e86a4634d7156761d902",
+  "tests/sorrel/sdd/cards/HardcodedValuesCard.cpp": "be702684ed5df34d7b86c1abe8969fdf2da956c8225506554073e7eba0de48d8",
+  "tests/sorrel/sdd/cards/HealthSelfTestCard.cpp": "1db92c30f0fb662c76ca98fe2a960f841ec73edce1ba9b6f8a09b7e995779c9e",
+  "tests/sorrel/sdd/cards/PlaceholdersCard.cpp": "61009d0ab4829b5890c47a0394922fb5f3d427e3754f73f9af1d1dbf8e96cc94",
+  "tests/sorrel/sdd/cards/SourceLengthCard.cpp": "8e01fec989cd9999fa88f2b3b4b5b45400d6a3611568c17bce51105457038c57",
+  "tests/sorrel/sdd/cards/WeakAssertionsCard.cpp": "70d0931bfe5ece3136808810f41de4c26238f7b8a50e3ee38c95797683260b7e",
+  "tests/sorrel/sdd/cards/sdd_health.h": "d7420c2d36b26060b4ec0c85d0735311035cac21745d858c0fdd8dcd0a9e5306",
+  "tests/sorrel/sdd/detect_facts.sh": "f3b268b404ba32f41750f58a1387c495de865ab2d6d2a2c150cc7973c093e705"
+}

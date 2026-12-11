@@ -1,0 +1,34 @@
+{
+    "name": "quanta/{{project}}",
+    "description": "{{Project}}",
+    "type": "project",
+    "require": {
+        "php": ">=8.2"
+    },
+    "require-dev": {
+        "behat/behat": "^3.14",
+        "phpunit/phpunit": "^11.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "{{Project}}\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "{{Project}}\\Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "test": [
+            "@test:unit",
+            "@test:bdd"
+        ],
+        "test:unit": "phpunit",
+        "test:bdd": "behat --strict --format=progress",
+        "coverage": "XDEBUG_MODE=coverage phpunit --coverage-text"
+    },
+    "config": {
+        "sort-packages": true
+    }
+}

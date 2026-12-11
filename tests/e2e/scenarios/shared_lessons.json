@@ -1,0 +1,138 @@
+{
+ "name": "shared_lessons",
+ "description": "A second project in the same knowledge base: global lessons from sim_service reach it, project-scoped ones do not.",
+ "seed": 7,
+ "start": "2026-12-15T09:00:00Z",
+ "overhead_minutes": 2,
+ "project": {
+  "name": "sim_ledger",
+  "description": "Simulated ledger",
+  "language": "python",
+  "variant": "stdlib",
+  "test_cmd": "python3 run_tests.py"
+ },
+ "templates": [],
+ "repo_files": {
+  "src/sim_ledger/ledger.py": "\"\"\"A simulated double-entry ledger.\"\"\"\n\nfrom decimal import Decimal\n\n\ndef balance(entries):\n    return sum((Decimal(e[\"amount\"]) for e in entries), Decimal(\"0\"))\n",
+  "tests/test_ledger.py": "import unittest\nfrom decimal import Decimal\n\nfrom sim_ledger import ledger\n\n\nclass LedgerTest(unittest.TestCase):\n    def test_balance(self):\n        self.assertEqual(ledger.balance([{\"amount\": \"1.10\"}, {\"amount\": \"2.20\"}]), Decimal(\"3.30\"))\n"
+ },
+ "agents": [
+  {
+   "name": "dave",
+   "speed": 0.6,
+   "noise": 0.1,
+   "uses_kb": true
+  },
+  {
+   "name": "erin",
+   "speed": 0.9,
+   "noise": 0.1,
+   "uses_kb": false
+  }
+ ],
+ "pitfalls": {
+  "float-money": {
+   "lesson": "Use Decimal, never float, for money: float rounding breaks totals and tax",
+   "penalty": 1.8,
+   "scope": "global"
+  },
+  "silent-except": {
+   "lesson": "In sim_ledger, reject invalid input with ValueError instead of returning a default",
+   "penalty": 1.5,
+   "scope": "sim_ledger"
+  },
+  "sim-service-only": {
+   "lesson": "In sim_service, reject invalid input with ValueError instead of returning a default",
+   "penalty": 1.5,
+   "scope": "sim_ledger",
+   "note": "sim_service recorded this lesson for its own project; it must not appear in sim_ledger briefings"
+  }
+ },
+ "backlog": [
+  {
+   "id": "t01",
+   "title": "Add transfers",
+   "agent": "dave",
+   "size": "M",
+   "value": 9,
+   "urgency": 9,
+   "pitfall": "float-money",
+   "edits": [
+    {
+     "file": "src/sim_ledger/ledger.py",
+     "append": "\n\ndef transfer(amount):\n    \"\"\"Debit and credit entries for a transfer.\"\"\"\n    a = Decimal(amount)\n    return [{\"amount\": str(-a)}, {\"amount\": str(a)}]\n"
+    },
+    {
+     "file": "tests/test_transfer.py",
+     "append": "import unittest\nfrom decimal import Decimal\n\nfrom sim_ledger import ledger\n\n\nclass TransferTest(unittest.TestCase):\n    def test_balances_out(self):\n        self.assertEqual(ledger.balance(ledger.transfer(\"5.25\")), Decimal(\"0\"))\n"
+    }
+   ]
+  },
+  {
+   "id": "t02",
+   "title": "Add interest",
+   "agent": "erin",
+   "size": "S",
+   "value": 7,
+   "urgency": 7,
+   "pitfall": "float-money",
+   "edits": [
+    {
+     "file": "src/sim_ledger/ledger.py",
+     "append": "\n\ndef interest(amount, rate):\n    return (Decimal(amount) * Decimal(rate)).quantize(Decimal(\"0.01\"))\n"
+    },
+    {
+     "file": "tests/test_interest.py",
+     "append": "import unittest\nfrom decimal import Decimal\n\nfrom sim_ledger import ledger\n\n\nclass InterestTest(unittest.TestCase):\n    def test_cents(self):\n        self.assertEqual(ledger.interest(\"100\", \"0.035\"), Decimal(\"3.50\"))\n"
+    }
+   ]
+  },
+  {
+   "id": "t03",
+   "title": "Reject malformed entries",
+   "agent": "dave",
+   "size": "S",
+   "value": 6,
+   "urgency": 6,
+   "pitfall": "silent-except",
+   "sdd": true,
+   "edits": [
+    {
+     "file": "src/sim_ledger/ledger.py",
+     "append": "\n\ndef parse_amount(text):\n    from decimal import InvalidOperation\n    try:\n        return Decimal(text)\n    except InvalidOperation:\n        raise ValueError(f\"invalid amount {text!r}\") from None\n"
+    },
+    {
+     "file": "tests/test_parse.py",
+     "append": "import unittest\nfrom decimal import Decimal\n\nfrom sim_ledger import ledger\n\n\nclass ParseTest(unittest.TestCase):\n    def test_rejects(self):\n        with self.assertRaises(ValueError):\n            ledger.parse_amount(\"ten\")\n"
+    }
+   ]
+  },
+  {
+   "id": "t04",
+   "title": "Add a statement",
+   "agent": "dave",
+   "size": "S",
+   "value": 4,
+   "urgency": 4,
+   "pitfall": "sim-service-only",
+   "edits": [
+    {
+     "file": "src/sim_ledger/ledger.py",
+     "append": "\n\ndef statement(entries):\n    return [f\"{e['amount']:>10}\" for e in entries]\n"
+    },
+    {
+     "file": "tests/test_statement.py",
+     "append": "import unittest\nfrom decimal import Decimal\n\nfrom sim_ledger import ledger\n\n\nclass StatementTest(unittest.TestCase):\n    def test_width(self):\n        self.assertEqual(ledger.statement([{\"amount\": \"1.00\"}]), [\"      1.00\"])\n"
+    }
+   ]
+  }
+ ],
+ "expect": {
+  "avoided_from_other_projects": [
+   "float-money"
+  ],
+  "not_visible": [
+   "sim-service-only"
+  ]
+ }
+}

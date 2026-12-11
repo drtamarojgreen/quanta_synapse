@@ -1,0 +1,18 @@
+# Facts for card measure_placeholders (cards/PlaceholdersCard.cpp): markers of
+# unfinished work in code. Paths are relative to repo_root, which is relative
+# to tests/sorrel/sdd. Values are space separated; phrases are | separated.
+Situation: Default
+Is repo_root = ../../..
+Is roots = .
+Is extensions = .py .c .cc .cpp .h .hpp .go .rs .java .kt .js .jsx .ts .tsx .rb .php .cs .swift .sh
+Is skip_dirs = .git .hg .svn node_modules vendor build dist target out __pycache__ .venv venv .tox .mypy_cache .pytest_cache coverage
+# The SDD suite itself names the markers; documentation is not code.
+Is exclude = tests/sorrel/sdd/
+Is markers = TODO FIXME XXX HACK TBD
+Is phrases = not implemented yet|placeholder implementation|lorem ipsum
+# Score: 100 up to full_score_density marked lines per 1000 lines, 0 at zero_score_density.
+Is full_score_density = 0
+Is zero_score_density = 5
+Is min_score = 90
+Is weight = 1
+Is max_details = 10

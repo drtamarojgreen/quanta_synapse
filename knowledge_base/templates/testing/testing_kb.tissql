@@ -1,0 +1,3118 @@
+-- =============================================================================
+-- Knowledge base template: testing
+-- =============================================================================
+-- @template: testing
+-- @version: 5
+-- @description: How the Quanta projects test: SDD health cards, BDD features and steps, unit and integration tests
+-- @collection: kb_test_methods
+-- @collection: kb_test_artifacts
+-- @collection: kb_test_suites
+-- @collection: kb_sdd_facts
+--
+-- Structure
+--   kb_test_methods    one row per testing method (key: method)
+--   kb_test_artifacts  the files/building blocks of each method, with a
+--                      copyable skeleton (key: artifact, links to method)
+--   kb_test_suites     concrete suites in each repository and how to run
+--                      them (key: suite, links to method and project)
+--   kb_entries         rules, instructions, guidelines and suggestions about
+--                      testing; they appear in agents' briefings
+--
+-- Install with scripts/install_testing_kb.sh (or: python3 -m
+-- quanta_synapse.knowledge_base load-sql <this file>). Re-running replaces
+-- every row marked template = 'testing'. To change the content, edit this
+-- file and re-run it.
+--
+-- TissQL notes for authors: one statement per ';'. Strings use single quotes;
+-- write '' for a quote inside a string. There are no backslash escapes, so
+-- backslashes (e.g. in regexes) are stored exactly as written. No negative
+-- numbers. Never insert an _id column.
+-- Content sources: quanta_tissu tests/ (sorrel/sdd, features, model/bdd,
+-- web_platform, db), sdd_restrictions.md and tissdb/README.md, as of 2026-12-11.
+-- =============================================================================
+
+
+-- -----------------------------------------------------------------------------
+-- 0. Reset: remove the rows this template created last time
+-- -----------------------------------------------------------------------------
+DELETE FROM kb_test_methods WHERE template = 'testing';
+DELETE FROM kb_test_artifacts WHERE template = 'testing';
+DELETE FROM kb_test_suites WHERE template = 'testing';
+DELETE FROM kb_sdd_facts WHERE template = 'testing';
+DELETE FROM kb_entries WHERE template = 'testing';
+
+
+-- -----------------------------------------------------------------------------
+-- 1. Methods
+-- -----------------------------------------------------------------------------
+INSERT INTO kb_test_methods
+  (template, method, sort_order, name, category, summary, when_to_use, workflow, artifacts, languages)
+VALUES
+  ('testing', 'sdd', 1,
+   'SDD: Sorrel verification cards (empirical codebase health)',
+   'structural verification',
+   'Restrictions and requirements are written down first (restrictions, checkins). Each structural or robustness requirement is then measured by a C++ "card" in cards/: it scans the codebase, prints what it measured as "key = value" lines and a 0-100 <key>_score, and lists the worst findings. Every card has a facts file in facts/ (declared with // @Facts) holding its scan roots, patterns, scoring parameters and thresholds; its @Results compare the measured values with those thresholds (placeholder_score >= min_score). card_runner runs the cards whose @Is/@Needs hold in the generated environment facts, checks the thresholds and reports every score and the weighted overall health. Standard health cards measure placeholders, hard-coded values, source length, assertion strength and error handling; a self-test card proves they detect planted findings.',
+   'Measuring and guarding the structure and robustness of a codebase over time: unfinished work, hard-coded configuration, oversized files, tests that cannot fail, swallowed errors, and project rules (dependencies, generated files). Not for behaviour (use unit, integration or BDD tests).',
+   '1. Write or refresh the restrictions (sdd_restrictions.md). 2. Record the requirements, deferred work and the current "sip" checklist in sorrel_checkins.md. 3. Install the suite with sdd-init: card_runner, Makefile, detect_facts.sh, the health cards and one facts file per card. 4. Adjust each facts file (roots, exclusions, thresholds). 5. Add a C++ card plus facts file for each project requirement that can be measured. 6. make baseline, then set min_score just below each baseline. 7. make run on every change; sdd-record stores the scores. 8. Add a dated milestone to sorrel_checkouts.md.',
+   'sdd-restrictions,sdd-checkins,sdd-checkouts,sdd-card,sdd-class-card,sdd-facts,sdd-card-runner,sdd-static-validator,sdd-card-runner-source,sdd-makefile,sdd-detect-facts,sdd-gitignore,sdd-health-header,sdd-placeholders-card,sdd-placeholders-facts,sdd-hardcoded-values-card,sdd-hardcoded-values-facts,sdd-source-length-card,sdd-source-length-facts,sdd-weak-assertions-card,sdd-weak-assertions-facts,sdd-error-handling-card,sdd-error-handling-facts,sdd-health-selftest-card,sdd-health-selftest-facts',
+   'cpp,markdown');
+
+INSERT INTO kb_test_methods
+  (template, method, sort_order, name, category, summary, when_to_use, workflow, artifacts, languages)
+VALUES
+  ('testing', 'bdd', 2,
+   'BDD: Gherkin features with Python steps',
+   'behaviour specification',
+   'Behaviour is described in .feature files (Feature, Background, Scenario, Given/When/Then/And/But, tables and docstrings) and bound to Python step functions registered by regular expression. quanta_tissu uses its own runner (tests/run_bdd_suite.py), not behave or pytest-bdd, so only the Gherkin subset that runner parses is available.',
+   'Describing user-visible behaviour of a component in plain language, especially database queries, language-model behaviour and tooling, where scenarios read as examples.',
+   '1. Write or extend a .feature file in tests/features/. 2. Add step functions in tests/features/steps/test_<area>_steps.py inside register_steps(runner). 3. Add the module to BOTH the import list and the registration list in the runner. 4. Run the single feature with --feature, then the whole suite. 5. Check the output for "No step definition found" warnings: those steps did not run.',
+   'bdd-feature,bdd-step-module,bdd-runner,bdd-cpp-scenario',
+   'gherkin,python,cpp');
+
+INSERT INTO kb_test_methods
+  (template, method, sort_order, name, category, summary, when_to_use, workflow, artifacts, languages)
+VALUES
+  ('testing', 'unit', 3,
+   'Unit tests',
+   'component verification',
+   'Small, fast tests of single functions or classes. C++ code in quanta_tissu uses the macro framework in tests/db/test_framework.h (TEST_CASE, ASSERT_TRUE, ASSERT_EQ, ASSERT_THROW, FAIL). quanta_synapse uses a small custom Python harness (SimpleUnitTester) driven by python/run_tests.py and a C++ test binary built by cpp/Makefile.',
+   'Every function with logic worth protecting: parsers, serialisers, quoting and validation, data-model conversions.',
+   '1. Write the test next to the existing ones for the component. 2. Name it after the behaviour (Component_DoesThing_WhenCondition). 3. Arrange / act / assert, one behaviour per test. 4. Run the suite and confirm the new test fails before the fix and passes after it.',
+   'unit-cpp-test-case,unit-python-harness',
+   'cpp,python');
+
+INSERT INTO kb_test_methods
+  (template, method, sort_order, name, category, summary, when_to_use, workflow, artifacts, languages)
+VALUES
+  ('testing', 'integration', 4,
+   'Integration tests against a throwaway TissDB',
+   'system verification',
+   'Tests that start a real TissDB server on a free port with a temporary data directory, exercise the code through the network API, restart the server to prove persistence, and delete everything afterwards. quanta_synapse''s scripts/test_knowledge_base.sh is the reference example and also checks that data written from Python is readable from C++ and the reverse.',
+   'Anything that talks to TissDB: client libraries, query builders, schema setup, persistence and recovery behaviour.',
+   '1. Pick a free port and a temporary directory. 2. Start TissDB with --port and --data-dir and wait for GET /_health. 3. Run the tests with the port in the environment. 4. Stop the server with SIGTERM, start it again on the same data and re-check the data. 5. Remove the temporary directory in an EXIT trap.',
+   'integration-throwaway-server',
+   'bash,python,cpp');
+
+
+-- -----------------------------------------------------------------------------
+-- 2. Artifacts (building blocks of each method, with skeletons)
+-- -----------------------------------------------------------------------------
+INSERT INTO kb_test_artifacts
+  (template, artifact, method, sort_order, name, location, purpose, format, conventions, skeleton)
+VALUES
+  ('testing', 'sdd-restrictions', 'sdd', 1,
+   'Restrictions document',
+   'sdd_restrictions.md (repository root)',
+   'States the limits every change in the task must respect, in four sections: structural guardrails, permitted tools, pattern restrictions and validation restrictions.',
+   'Markdown with numbered sections; each rule is a bold title followed by one sentence.',
+   'Rules are checked by cards or by the static validator, not just read. Deferred work never appears as TODO/FIXME in code; it goes in sorrel_checkins.md.',
+   '# SDD Restrictions: <task name>
+
+## 1. Structural Guardrails
+- **No Empty Catch Blocks:** All exceptions must be handled, logged, or explicitly ignored with a comment explaining why.
+- **No Unused Logic Paths:** Implement only what the task requires.
+
+## 2. Tool Restrictions
+The following tools are permitted for construction and execution:
+- `python3`
+- `bash`
+- `make`
+- `g++` (C++17+)
+- `tissdb` (the compiled binary)
+
+## 3. Pattern Restrictions
+- **Deterministic state:** State transitions must be predictable and observable.
+- **No Placeholders:** `TODO` or `FIXME` comments are prohibited; use `sorrel_checkins.md` for deferred work.
+
+## 4. Validation Restrictions
+- Tests must verify real outputs against expected empirical results.
+- SDD cards must declare requirements with the decorators `// @Card`, `// @Is`, `// @Needs`, `// @Results`.');
+
+INSERT INTO kb_test_artifacts
+  (template, artifact, method, sort_order, name, location, purpose, format, conventions, skeleton)
+VALUES
+  ('testing', 'sdd-checkins', 'sdd', 2,
+   'Checkins (active task and current sip)',
+   'tests/sorrel/sdd/sorrel_checkins.md',
+   'The working plan: the active task, its requirements, work deliberately deferred, and a checklist for the current iteration ("sip").',
+   'Markdown: Active Task heading, Requirements list, Deferred Work list, Current Sip checklist with [ ] / [x].',
+   'Keep it next to the cards in tests/sorrel/sdd/. quanta_tissu also has an older, diverged copy in tests/sdd/; update the one in tests/sorrel/sdd/.',
+   '# Sorrel SDD Checkins
+
+## Active Task: <task name>
+
+### Requirements
+- <requirement; each one is verified by a card>
+
+### Deferred Work
+- <work intentionally postponed, and why>
+
+### Current Sip: <short name for this iteration>
+- [x] <completed step>
+- [ ] <next step>');
+
+INSERT INTO kb_test_artifacts
+  (template, artifact, method, sort_order, name, location, purpose, format, conventions, skeleton)
+VALUES
+  ('testing', 'sdd-checkouts', 'sdd', 3,
+   'Checkouts (verified milestones)',
+   'tests/sorrel/sdd/sorrel_checkouts.md',
+   'An append-only log of milestones that were verified, with dates, so later work can see what was proven and how.',
+   'Markdown list under "Verified Milestones": - [YYYY-MM-DD] **Milestone**: what was verified.',
+   'Add an entry only after the cards and suites actually passed; say which ones.',
+   '# Sorrel SDD Checkouts
+
+## Verified Milestones
+
+- [YYYY-MM-DD] **<Milestone>**: <what was verified, which cards and suites passed>.');
+
+INSERT INTO kb_test_artifacts
+  (template, artifact, method, sort_order, name, location, purpose, format, conventions, skeleton)
+VALUES
+  ('testing', 'sdd-card', 'sdd', 4,
+   'Measuring card (single)',
+   'tests/sorrel/sdd/cards/<Name>Card.cpp',
+   'A C++ program that measures one property of the codebase, prints the measured values and a 0-100 score, and lists the worst findings. card_runner compares the values with the thresholds in the card''s facts file.',
+   'Decorators before any code: // @Card: <name>, // @Situation <situation>, // @Facts <name>.facts, // @Is <key> == <value>, // @Needs <key> == <value>, // @Results <key> <op> <fact or literal> (op: == != >= <= > <). Prints "<key> = <value>" lines; lines starting with # are findings.',
+   'Use cards/sdd_health.h (artifact sdd-health-header): health::run_card loads the facts, health::scan selects files, health::density_score scores. Exit 0 when measured, 2 when the card cannot measure. Keep every number that is a policy (limits, weights, thresholds) in the facts file. quanta_tissu''s older cards print true/false; prefer measured values and scores.',
+   '// @Card: measure_<property>
+// @Situation Default
+// @Facts <property>.facts
+// @Is python3_available == true
+// @Results <property>_score >= min_score
+
+// What is measured, how it is scored, and which requirement it guards.
+
+#include "sdd_health.h"
+
+int main(int argc, char** argv) {
+    return health::run_card(argc, argv, "measure_<property>", "<property>.facts",
+                            [](const health::Facts& f, health::Report& r) {
+        const auto files = health::scan(f);  // roots, extensions, skip_dirs, exclude
+        if (files.empty()) throw std::runtime_error("no files matched roots and extensions");
+        size_t findings = 0;
+        for (const auto& file : files)
+            for (size_t i = 0; i < file.lines.size(); ++i)
+                if (file.lines[i].find(f.get("pattern")) != std::string::npos) {
+                    ++findings;
+                    r.finding(file.rel + ":" + std::to_string(i + 1) + ": " + health::excerpt(file.lines[i]));
+                }
+        const size_t lines = health::code_lines(files);
+        r.count("<property>_findings", findings);
+        r.value("<property>_score", health::density_score(findings, lines, f.number("full_score_density"),
+                                                           f.number("zero_score_density")));
+    });
+}');
+
+INSERT INTO kb_test_artifacts
+  (template, artifact, method, sort_order, name, location, purpose, format, conventions, skeleton)
+VALUES
+  ('testing', 'sdd-class-card', 'sdd', 5,
+   'Verification card class (several cards, one executable)',
+   'tests/sorrel/sdd/cards/<Area>Class.cpp',
+   'Groups related cards in one source file. Each // @Card: block declares one logical card; main() dispatches on argv[1], which card_runner sets to the card name.',
+   'Several decorator blocks at the top of the file, then one main() with an if/else on the card name.',
+   'Return non-zero for an unknown card name so mistakes are visible. quanta_tissu examples: UnitTestsClass.cpp (7 cards), VerificationClass.cpp and ProcessVerificationClass.cpp (2 each).',
+   '// @Card: first_check
+// @Situation Default
+// @Is platform == linux
+// @Results first_verified == true
+
+// @Card: second_check
+// @Situation Default
+// @Is backend_running == true
+// @Results second_verified == true
+
+#include <iostream>
+#include <string>
+
+int main(int argc, char** argv) {
+    if (argc < 2) return 2;
+    const std::string card = argv[1];
+    if (card == "first_check") {
+        std::cout << "first_verified = true" << std::endl;
+        return 0;
+    }
+    if (card == "second_check") {
+        std::cout << "second_verified = true" << std::endl;
+        return 0;
+    }
+    std::cerr << "unknown card: " << card << std::endl;
+    return 2;
+}');
+
+INSERT INTO kb_test_artifacts
+  (template, artifact, method, sort_order, name, location, purpose, format, conventions, skeleton)
+VALUES
+  ('testing', 'sdd-facts', 'sdd', 6,
+   'Facts file (per card, and environment)',
+   'tests/sorrel/sdd/facts/<card>.facts',
+   'Holds a card''s configuration and thresholds (scan roots, patterns, scoring parameters, min_score, baseline_<key>), so the empirical expectations are text a project tunes without touching the card. facts/detected.facts, generated by detect_facts.sh, describes the environment and selects which cards run.',
+   'Blocks starting with "Situation: <name>", followed by "Is <key> = <value>" (or "Needs ...") lines; # starts a comment line. Lists are space separated, regex alternatives | separated.',
+   'One facts file per card, named in its // @Facts decorator. @Results refer to facts by name (>= min_score); make baseline writes baseline_<key>. Facts use a single "=", card decorators an operator. Any fact can be overridden for one run with the environment variable SDD_FACT_<key>. The standard keys are listed in kb_sdd_facts.',
+   '# Facts for card measure_placeholders (cards/PlaceholdersCard.cpp).
+Situation: Default
+Is repo_root = ../../..
+Is roots = src scripts
+Is extensions = .py .cpp .h .sh
+Is skip_dirs = .git build node_modules __pycache__
+Is exclude = tests/sorrel/sdd/
+Is markers = TODO FIXME XXX HACK
+Is full_score_density = 0
+Is zero_score_density = 5
+Is min_score = 95
+Is baseline_placeholder_score = 100.0
+Is weight = 1');
+
+INSERT INTO kb_test_artifacts
+  (template, artifact, method, sort_order, name, location, purpose, format, conventions, skeleton)
+VALUES
+  ('testing', 'sdd-card-runner', 'sdd', 7,
+   'Card runner',
+   'tests/sorrel/sdd/card_runner.cpp',
+   'Discovers cards from the // @Card decorators in cards/*.cpp, reads the facts file (default facts/web_platform.facts, or argv[1]), and runs every card whose @Is condition matches the facts of its @Situation, printing each card''s output.',
+   'C++17 program; compile once, run from tests/sorrel/sdd/ (or the repository root).',
+   'A card is only run if its compiled executable exists next to the source; uncompiled cards are skipped without any message. The runner prints card output but does not compare it with @Results and always exits 0, so read the output.',
+   'cd tests/sorrel/sdd
+g++ -std=c++17 card_runner.cpp -o card_runner
+for src in cards/*.cpp; do g++ -std=c++17 "$src" -o "${src%.cpp}"; done
+./card_runner                      # uses facts/web_platform.facts
+./card_runner facts/other.facts    # another environment');
+
+INSERT INTO kb_test_artifacts
+  (template, artifact, method, sort_order, name, location, purpose, format, conventions, skeleton)
+VALUES
+  ('testing', 'sdd-static-validator', 'sdd', 8,
+   'Static restriction validator',
+   'tests/web_platform/sdd_validation.py',
+   'Checks source files mechanically against the restrictions: empty catch blocks, TODO/FIXME placeholders, and more than five classes per file.',
+   'Python script with one regex check per restriction; scans fixed directories relative to the repository root.',
+   'Add a check here whenever a new restriction can be detected mechanically; run it from the repository root.',
+   'python3 tests/web_platform/sdd_validation.py');
+
+INSERT INTO kb_test_artifacts
+  (template, artifact, method, sort_order, name, location, purpose, format, conventions, skeleton)
+VALUES
+  ('testing', 'bdd-feature', 'bdd', 1,
+   'Feature file',
+   'tests/features/<area>.feature',
+   'Describes one capability as scenarios written in plain language.',
+   'Gherkin subset: Feature, optional Background, Scenario, Given/When/Then/And/But, | tables | and """ docstrings """. The runner splits on "Scenario:" and finds Background with two-space indentation.',
+   'Do not use Scenario Outline / Examples: the runner splits on "Scenario:", so an outline is merged into the previous scenario. Indent steps by two spaces. Quote values in steps so step regexes can capture them.',
+   'Feature: <Capability under test>
+  <Who needs it and why, in one sentence.>
+
+  Background:
+    Given a running TissDB with a clean "<db_name>" database
+
+  Scenario: <Observable behaviour in plain words>
+    Given <precondition>
+    When I <action> "<value>"
+    Then the result should contain "<expected>"
+
+  Scenario: <Behaviour that needs a table or long text>
+    Given the following rows:
+      | name  | value |
+      | alpha | 1     |
+    When I submit the document
+      """
+      Multi-line input goes here.
+      """
+    Then the response status should be 200');
+
+INSERT INTO kb_test_artifacts
+  (template, artifact, method, sort_order, name, location, purpose, format, conventions, skeleton)
+VALUES
+  ('testing', 'bdd-step-module', 'bdd', 2,
+   'Step definition module',
+   'tests/features/steps/test_<area>_steps.py',
+   'Binds feature steps to Python code. The module exposes register_steps(runner); each step is a function decorated with @runner.step(<regex>).',
+   'Step functions receive (context, *regex_groups) plus the table as the last argument when the step has one (a list of raw "| a | b |" lines). A docstring is put in context[''text'']. context is a dict shared by the steps of one scenario.',
+   'Anchor patterns with ^...$ and use (?:Given|And) / (?:When|And) so a step can be used with And. When several patterns match, the longest pattern wins. After adding a module, add it to both the import list and the registration list in the runner.',
+   '"""Step definitions for <area>.feature."""
+
+
+def _table_rows(table):
+    header, *rows = [[c.strip() for c in line.strip().strip(''|'').split(''|'')] for line in table]
+    return [dict(zip(header, row)) for row in rows]
+
+
+def register_steps(runner):
+    @runner.step(r''^(?:Given|And) a running TissDB with a clean "(.*)" database$'')
+    def clean_database(context, db_name):
+        context[''db_name''] = db_name
+
+    @runner.step(r''^(?:Given|And) the following rows:$'')
+    def given_rows(context, table):
+        context[''rows''] = _table_rows(table)
+
+    @runner.step(r''^(?:When|And) I submit the document$'')
+    def submit_document(context):
+        context[''submitted''] = context[''text'']  # docstring text
+
+    @runner.step(r''^Then the result should contain "(.*)"$'')
+    def result_contains(context, expected):
+        assert expected in context[''result''], f"expected {expected!r} in {context[''result'']!r}"');
+
+INSERT INTO kb_test_artifacts
+  (template, artifact, method, sort_order, name, location, purpose, format, conventions, skeleton)
+VALUES
+  ('testing', 'bdd-runner', 'bdd', 3,
+   'BDD runner',
+   'tests/run_bdd_suite.py (also tests/bdd_runner.py and tests/model/bdd/run_model_bdd_suite.py)',
+   'Parses feature files, registers step modules, starts TissDB on port 9876 if it is not already running, runs every scenario and reports passed/failed/skipped steps.',
+   'python tests/run_bdd_suite.py [--feature <file or name in tests/features>] [--summary]',
+   'Three diverged copies of this runner exist; tissdb/README.md documents run_bdd_suite.py. A step with no matching definition prints "WARNING - No step definition found" and counts as passed. After the first failing step, the rest of the scenario is skipped.',
+   'python tests/run_bdd_suite.py --feature datetime.feature
+python tests/run_bdd_suite.py --summary
+python tests/run_bdd_suite.py 2>&1 | grep -n "No step definition found"');
+
+INSERT INTO kb_test_artifacts
+  (template, artifact, method, sort_order, name, location, purpose, format, conventions, skeleton)
+VALUES
+  ('testing', 'bdd-cpp-scenario', 'bdd', 4,
+   'BDD-style scenario in C++',
+   'tests/db/test_bdd_<area>.cpp',
+   'Expresses a scenario inside a C++ TEST_CASE, with Given/When/Then as comments, for code that is tested in C++.',
+   'TEST_CASE from tests/db/test_framework.h; each Given/When/Then comment is followed by the code and assertions for that step.',
+   'Use the TissDB port the server really listens on (9876 by default) and clean up the data the scenario created.',
+   '#include "test_framework.h"
+#include "http_client.h"
+
+TEST_CASE(TissDB_<Capability>_BDD_Scenario) {
+    TissDB::Test::HttpClient client("localhost", 9876);
+
+    // Given: a clean collection
+    // When: <action>
+    // Then: <observable result>
+    ASSERT_EQ(200, /* response.status_code */ 200);
+}');
+
+INSERT INTO kb_test_artifacts
+  (template, artifact, method, sort_order, name, location, purpose, format, conventions, skeleton)
+VALUES
+  ('testing', 'unit-cpp-test-case', 'unit', 1,
+   'C++ test case (quanta_tissu test framework)',
+   'tests/db/test_<component>.cpp',
+   'A unit test using the macros in tests/db/test_framework.h.',
+   'TEST_CASE(Name) { ... } with ASSERT_TRUE, ASSERT_FALSE, ASSERT_EQ(expected, actual), ASSERT_NE, ASSERT_THROW(expr, exception_type) and FAIL(msg).',
+   'One behaviour per test; name it Component_DoesThing_WhenCondition. Put expected before actual in ASSERT_EQ.',
+   '#include "test_framework.h"
+
+TEST_CASE(Parser_RejectsUnterminatedString_WhenQuoteMissing) {
+    // Arrange
+    // Act
+    // Assert
+    ASSERT_TRUE(true);
+    ASSERT_EQ(1, 1);
+}');
+
+INSERT INTO kb_test_artifacts
+  (template, artifact, method, sort_order, name, location, purpose, format, conventions, skeleton)
+VALUES
+  ('testing', 'unit-python-harness', 'unit', 2,
+   'Python unit test with SimpleUnitTester (quanta_synapse)',
+   'python/tests/test_<component>.py',
+   'Plain functions using assert, run by the SimpleUnitTester harness from python/tests/test_unit.py and wired into python/run_tests.py.',
+   'A run_<component>_tests() function builds the tester, runs each test function and returns True when all passed.',
+   'SimpleUnitTester only records AssertionError; any other exception stops the whole run, so wrap tests (see _errors_as_failures in python/tests/test_knowledge_base.py). Add the runner function to python/run_tests.py.',
+   'from tests.test_unit import SimpleUnitTester
+
+
+def test_component_does_thing():
+    assert 1 + 1 == 2
+
+
+def run_component_tests():
+    tester = SimpleUnitTester()
+    for test in [test_component_does_thing]:
+        tester.run_test(test)
+    summary, ok = tester.get_summary()
+    print(summary)
+    return ok');
+
+INSERT INTO kb_test_artifacts
+  (template, artifact, method, sort_order, name, location, purpose, format, conventions, skeleton)
+VALUES
+  ('testing', 'integration-throwaway-server', 'integration', 1,
+   'Throwaway TissDB server script',
+   'scripts/test_<area>.sh',
+   'Runs integration tests against a fresh TissDB that is deleted afterwards, including a restart to verify persistence.',
+   'Bash with set -euo pipefail, mktemp -d, a free port from Python, a cleanup trap, health polling and SIGTERM shutdown.',
+   'Never point integration tests at a shared or installed database. Guard rm with "${TMP_DIR:?}". Stop the server with SIGTERM so it shuts down cleanly.',
+   '#!/usr/bin/env bash
+set -euo pipefail
+TMP_DIR="$(mktemp -d)"
+PORT="$(python3 -c ''import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])'')"
+cleanup() { kill -TERM "${PID:-0}" 2>/dev/null || true; wait 2>/dev/null || true; rm -rf -- "${TMP_DIR:?}"; }
+trap cleanup EXIT
+start() {
+    (cd "$TMP_DIR" && exec tissdb --port "$PORT" --data-dir "$TMP_DIR/data" >>"$TMP_DIR/log" 2>&1) &
+    PID=$!
+    until curl -sf "http://127.0.0.1:$PORT/_health" >/dev/null; do sleep 0.2; done
+}
+start
+QS_KB_TEST_PORT="$PORT" python3 -m tests.test_area
+kill -TERM "$PID"; wait "$PID" || true
+start   # same data directory: verify persistence
+QS_KB_TEST_PORT="$PORT" python3 -m tests.test_area_after_restart');
+
+
+-- BEGIN GENERATED SDD TOOLING (sync_artifacts.py; edit artifacts/sdd/ instead)
+-- Portable SDD tooling: write these files with
+--   python3 -m quanta_synapse.knowledge_base artifact <artifact> --output <location>
+INSERT INTO kb_test_artifacts
+  (template, artifact, method, sort_order, name, location, purpose, format, conventions, skeleton)
+VALUES
+  ('testing',
+   'sdd-card-runner-source',
+   'sdd',
+   9,
+   'Card runner (source)',
+   'tests/sorrel/sdd/card_runner.cpp',
+   'Runs the cards whose @Situation, @Is and @Needs hold, checks each measured value against its @Results threshold from the card''s facts file, and prints the health table and overall health.',
+   'C++17, standard library and POSIX only. ./card_runner [environment_facts] [--list] [--json results.json] [--baseline].',
+   '@Results operators: == != >= <= > <; the right-hand side is a fact name or a literal. Keys ending in _score are health scores (0-100), weighted by each card''s weight fact. --baseline writes the measured scores into the facts files as baseline_<key>. Exits non-zero if any card failed or is not compiled.',
+   '// card_runner: runs the SDD cards that apply to this environment, checks the
+// values they measure against the thresholds in their facts, and reports the
+// health of the codebase.
+//
+//   ./card_runner [environment_facts] [--list] [--json results.json] [--baseline]
+//
+// Cards are C++ programs in cards/*.cpp, compiled next to their source (make).
+// Each card is declared by decorator comments in its source file:
+//
+//   // @Card: measure_something       starts a card (a file may declare several)
+//   // @Situation Default             situation to use (default: Default)
+//   // @Facts something.facts         the card''s facts file in facts/
+//   // @Is python3_available == true  precondition on the facts; all must hold
+//   // @Needs g++ == installed        requirement on the facts; all must hold
+//   // @Results x_score >= min_score  condition on a measured value; all must hold
+//
+// Facts files have "Situation: <name>" blocks of "<Is|Needs> <key> = <value>"
+// lines. The environment facts (default facts/detected.facts, written by
+// detect_facts.sh) say what the environment provides; a card''s own facts file
+// holds its configuration and thresholds. @Is and @Needs are checked against
+// both (the card''s facts win).
+//
+// A card is run with its name as argv[1], the sdd directory as working
+// directory and SDD_FACTS_FILE / SDD_SITUATION set. It prints the values it
+// measured as "key = value" lines; lines starting with # are details. In
+// @Results the operators are == != >= <= > <; the right-hand side is a fact
+// name (looked up in the card''s facts, then the environment facts) or a
+// literal, compared as numbers when both sides are numbers.
+//
+// Values whose key ends in _score (0-100) are health scores. The run ends with
+// a health table (each score, its threshold and its change against
+// baseline_<key> from the facts) and the overall health: the mean of the
+// scores weighted by each card''s "weight" fact (default 1). --baseline writes
+// the measured scores back into the facts files as baseline_<key>.
+//
+// A card passes when it exits 0 and every @Results condition holds. The exit
+// status is non-zero if any card failed or is not compiled.
+
+#include <algorithm>
+#include <array>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <map>
+#include <sstream>
+#include <string>
+#include <utility>
+#include <vector>
+#include <sys/wait.h>
+
+namespace fs = std::filesystem;
+
+namespace {
+
+std::string trim(const std::string& s) {
+    auto start = s.find_first_not_of(" \t\r\n");
+    if (start == std::string::npos) return "";
+    auto end = s.find_last_not_of(" \t\r\n");
+    return s.substr(start, end - start + 1);
+}
+
+struct Condition {
+    std::string key, op, value;
+};
+
+// Parses "key <op> value" with op one of == != >= <= > < = ("=" means ==).
+bool parse_condition(const std::string& text, Condition& c) {
+    static const char* ops[] = {"==", "!=", ">=", "<=", ">", "<", "="};
+    size_t best = std::string::npos;
+    std::string op;
+    for (const char* o : ops) {
+        size_t pos = text.find(o);
+        if (pos != std::string::npos && (pos < best || (pos == best && std::string(o).size() > op.size()))) {
+            best = pos;
+            op = o;
+        }
+    }
+    if (best == std::string::npos) return false;
+    c.key = trim(text.substr(0, best));
+    c.value = trim(text.substr(best + op.size()));
+    c.op = op == "=" ? "==" : op;
+    return !c.key.empty();
+}
+
+bool to_number(const std::string& s, double& out) {
+    if (s.empty()) return false;
+    char* end = nullptr;
+    out = std::strtod(s.c_str(), &end);
+    return end && *end == ''\0'';
+}
+
+bool compare(const std::string& lhs, const std::string& op, const std::string& rhs) {
+    double a, b;
+    if (to_number(lhs, a) && to_number(rhs, b)) {
+        if (op == "==") return a == b;
+        if (op == "!=") return a != b;
+        if (op == ">=") return a >= b;
+        if (op == "<=") return a <= b;
+        if (op == ">") return a > b;
+        return a < b;
+    }
+    if (op == "==") return lhs == rhs;
+    if (op == "!=") return lhs != rhs;
+    return false;  // ordering needs numbers
+}
+
+std::string fmt(double v) {
+    std::ostringstream out;
+    out << std::fixed << std::setprecision(1) << v;
+    return out.str();
+}
+
+struct Card {
+    std::string name;
+    fs::path source, executable;
+    std::string situation = "Default";
+    std::string facts_file;  // relative to facts/, may be empty
+    std::vector<Condition> is, needs, results;
+};
+
+// facts[situation][key] = value (Is and Needs share one namespace per level)
+struct FactSet {
+    std::map<std::string, std::map<std::string, std::map<std::string, std::string>>> data;
+    bool has_situation(const std::string& s) const { return data.count(s) > 0; }
+    const std::map<std::string, std::string>* level(const std::string& s, const std::string& lvl) const {
+        auto it = data.find(s);
+        if (it == data.end()) return nullptr;
+        auto jt = it->second.find(lvl);
+        return jt == it->second.end() ? nullptr : &jt->second;
+    }
+};
+
+FactSet read_facts(const fs::path& path) {
+    FactSet facts;
+    std::ifstream in(path);
+    if (!in) throw std::runtime_error("Cannot open facts file: " + path.string());
+    std::string situation = "Default", line;
+    int lineno = 0;
+    while (std::getline(in, line)) {
+        ++lineno;
+        std::string t = trim(line);
+        if (t.empty() || t[0] == ''#'') continue;
+        if (t.rfind("Situation:", 0) == 0) {
+            situation = trim(t.substr(10));
+            facts.data[situation];
+            continue;
+        }
+        size_t sp = t.find('' ''), eq = t.find(''='');
+        if (sp == std::string::npos || eq == std::string::npos || eq < sp) {
+            std::cerr << "warning: " << path.string() << ":" << lineno << ": ignoring malformed fact: " << t << "\n";
+            continue;
+        }
+        facts.data[situation][t.substr(0, sp)][trim(t.substr(sp + 1, eq - sp - 1))] = trim(t.substr(eq + 1));
+    }
+    return facts;
+}
+
+std::vector<Card> discover_cards(const fs::path& cards_dir) {
+    std::vector<Card> cards;
+    std::vector<fs::path> sources;
+    for (const auto& entry : fs::directory_iterator(cards_dir))
+        if (entry.is_regular_file() && entry.path().extension() == ".cpp") sources.push_back(entry.path());
+    std::sort(sources.begin(), sources.end());
+    for (const auto& src : sources) {
+        std::ifstream in(src);
+        std::string line;
+        Card* current = nullptr;
+        while (std::getline(in, line)) {
+            std::string t = trim(line);
+            if (t.rfind("// @", 0) != 0) continue;
+            std::string decl = t.substr(4);
+            if (decl.rfind("Card:", 0) == 0) {
+                Card card;
+                card.name = trim(decl.substr(5));
+                card.source = src;
+                card.executable = src.parent_path() / src.stem();
+                cards.push_back(card);
+                current = &cards.back();
+                continue;
+            }
+            if (!current) continue;
+            size_t sp = decl.find('' '');
+            if (sp == std::string::npos) continue;
+            std::string kind = decl.substr(0, sp), rest = trim(decl.substr(sp + 1));
+            Condition c;
+            if (kind == "Situation") {
+                current->situation = rest;
+            } else if (kind == "Facts") {
+                current->facts_file = rest;
+            } else if ((kind == "Is" || kind == "Needs" || kind == "Results") && parse_condition(rest, c)) {
+                (kind == "Is" ? current->is : kind == "Needs" ? current->needs : current->results).push_back(c);
+            } else {
+                std::cerr << "warning: " << src.string() << ": card " << current->name
+                          << ": ignoring decorator ''@" << decl << "''\n";
+            }
+        }
+    }
+    return cards;
+}
+
+// Looks a fact up in the card''s facts, then the environment facts (both levels).
+const std::string* lookup(const std::string& key, const std::string& situation,
+                          const std::vector<const FactSet*>& sets) {
+    for (const FactSet* set : sets) {
+        for (const char* lvl : {"Is", "Needs"}) {
+            const auto* facts = set->level(situation, lvl);
+            if (!facts) continue;
+            auto it = facts->find(key);
+            if (it != facts->end()) return &it->second;
+        }
+    }
+    return nullptr;
+}
+
+std::string unmet(const std::vector<Condition>& conditions, const std::string& situation,
+                  const std::vector<const FactSet*>& sets, const std::string& level) {
+    for (const auto& c : conditions) {
+        const std::string* v = lookup(c.key, situation, sets);
+        if (!v) return level + " " + c.key + " is not stated in the facts";
+        if (!compare(*v, c.op, c.value)) return level + " " + c.key + " is " + *v + ", needs " + c.op + " " + c.value;
+    }
+    return "";
+}
+
+std::pair<int, std::string> run_command(const std::string& cmd) {
+    std::array<char, 256> buffer{};
+    std::string output;
+    FILE* pipe = popen(cmd.c_str(), "r");
+    if (!pipe) return {-1, ""};
+    while (fgets(buffer.data(), buffer.size(), pipe) != nullptr) output += buffer.data();
+    int status = pclose(pipe);
+    int exit_code = (status != -1 && WIFEXITED(status)) ? WEXITSTATUS(status) : -1;
+    return {exit_code, output};
+}
+
+std::string json_string(const std::string& s) {
+    std::string out = "\"";
+    for (unsigned char c : s) {
+        if (c == ''"'') out += "\\\"";
+        else if (c == ''\\'') out += "\\\\";
+        else if (c == ''\n'') out += "\\n";
+        else if (c < 0x20) { char buf[8]; std::snprintf(buf, sizeof(buf), "\\u%04x", c); out += buf; }
+        else out += static_cast<char>(c);
+    }
+    return out + "\"";
+}
+
+std::string json_value(const std::string& v) {
+    double d;
+    return to_number(v, d) ? v : json_string(v);
+}
+
+std::string shell_quote(const std::string& s) {
+    std::string out = "''";
+    for (char c : s) out += c == ''\'''' ? std::string("''\\''''") : std::string(1, c);
+    return out + "''";
+}
+
+// Sets "Is <key> = <value>" in a situation block of a facts file, keeping
+// every other line (appends to the block when the key is new).
+void write_fact(const fs::path& path, const std::string& situation, const std::string& key, const std::string& value) {
+    std::ifstream in(path);
+    std::vector<std::string> lines;
+    std::string line;
+    while (std::getline(in, line)) lines.push_back(line);
+    in.close();
+    std::string current = "Default";
+    long block_end = -1;
+    bool replaced = false;
+    for (size_t i = 0; i < lines.size(); ++i) {
+        std::string t = trim(lines[i]);
+        if (t.rfind("Situation:", 0) == 0) {
+            current = trim(t.substr(10));
+            continue;
+        }
+        if (current != situation) continue;
+        if (!t.empty() && t[0] != ''#'') block_end = static_cast<long>(i);
+        size_t sp = t.find('' ''), eq = t.find(''='');
+        if (sp != std::string::npos && eq != std::string::npos && eq > sp &&
+            trim(t.substr(sp + 1, eq - sp - 1)) == key) {
+            lines[i] = t.substr(0, sp) + " " + key + " = " + value;
+            replaced = true;
+        }
+    }
+    if (!replaced) {
+        if (block_end < 0) throw std::runtime_error("situation " + situation + " is not in " + path.string());
+        lines.insert(lines.begin() + block_end + 1, "Is " + key + " = " + value);
+    }
+    std::ofstream out(path);
+    for (const auto& l : lines) out << l << "\n";
+}
+
+struct Score {
+    std::string card, key;
+    double value, weight;
+    std::string threshold, baseline;
+};
+
+}  // namespace
+
+int main(int argc, char* argv[]) {
+    fs::path sdd_dir = fs::current_path();
+    if (sdd_dir.filename() != "sdd") sdd_dir = sdd_dir / "tests/sorrel/sdd";
+    fs::path facts_path = sdd_dir / "facts/detected.facts";
+    bool list_only = false, baseline = false;
+    fs::path json_path;
+    for (int i = 1; i < argc; ++i) {
+        std::string arg = argv[i];
+        if (arg == "--list") list_only = true;
+        else if (arg == "--baseline") baseline = true;
+        else if (arg == "--json" && i + 1 < argc) json_path = fs::absolute(argv[++i]);
+        else if (arg == "-h" || arg == "--help") {
+            std::cout << "Usage: card_runner [environment_facts] [--list] [--json results.json] [--baseline]\n";
+            return 0;
+        } else facts_path = fs::absolute(arg);
+    }
+
+    FactSet env_facts;
+    std::vector<Card> cards;
+    try {
+        env_facts = read_facts(facts_path);
+        cards = discover_cards(sdd_dir / "cards");
+    } catch (const std::exception& e) {
+        std::cerr << "error: " << e.what() << "\n";
+        return 2;
+    }
+    fs::current_path(sdd_dir);  // cards use paths relative to the sdd directory
+
+    std::vector<std::string> json_cards;
+    std::vector<Score> scores;
+    int passed = 0, failed = 0, skipped = 0, not_compiled = 0;
+    auto record = [&](const Card& card, const std::string& status, const std::string& detail,
+                      const std::map<std::string, std::string>& values) {
+        std::string v;
+        for (const auto& [k, val] : values) v += (v.empty() ? "" : ", ") + json_string(k) + ": " + json_value(val);
+        json_cards.push_back("{\"name\": " + json_string(card.name) + ", \"file\": " +
+                             json_string(card.source.filename().string()) + ", \"facts\": " +
+                             json_string(card.facts_file) + ", \"status\": " + json_string(status) +
+                             ", \"detail\": " + json_string(detail) + ", \"values\": {" + v + "}}");
+    };
+
+    for (const auto& card : cards) {
+        if (list_only) {
+            std::cout << card.name << "  (" << card.source.filename().string() << ", facts "
+                      << (card.facts_file.empty() ? "-" : card.facts_file) << ", situation " << card.situation << ")\n";
+            continue;
+        }
+        if (!fs::exists(card.executable)) {
+            ++not_compiled;
+            std::cout << "NOT COMPILED " << card.name << ": " << card.executable.string()
+                      << " does not exist (run make in " << sdd_dir.string() << ")\n";
+            record(card, "not-compiled", "no compiled binary", {});
+            continue;
+        }
+        FactSet card_facts;
+        const fs::path card_facts_path = sdd_dir / "facts" / card.facts_file;
+        if (!card.facts_file.empty()) {
+            try {
+                card_facts = read_facts(card_facts_path);
+            } catch (const std::exception& e) {
+                ++failed;
+                std::cout << "FAILED " << card.name << ": " << e.what() << "\n";
+                record(card, "failed", e.what(), {});
+                continue;
+            }
+        }
+        const std::vector<const FactSet*> sets = {&card_facts, &env_facts};
+        if (!env_facts.has_situation(card.situation) && !card_facts.has_situation(card.situation)) {
+            ++skipped;
+            std::cout << "SKIPPED " << card.name << ": situation ''" << card.situation << "'' is in no facts file\n";
+            record(card, "skipped", "situation " + card.situation + " not in the facts", {});
+            continue;
+        }
+        std::string why = unmet(card.is, card.situation, sets, "Is");
+        if (why.empty()) why = unmet(card.needs, card.situation, sets, "Needs");
+        if (!why.empty()) {
+            ++skipped;
+            std::cout << "SKIPPED " << card.name << ": " << why << "\n";
+            record(card, "skipped", why, {});
+            continue;
+        }
+
+        std::cout << "Executing Card: " << card.name << std::endl;
+        std::string env = "SDD_SITUATION=" + shell_quote(card.situation) + " ";
+        if (!card.facts_file.empty()) env += "SDD_FACTS_FILE=" + shell_quote(card_facts_path.string()) + " ";
+        auto [exit_code, output] = run_command(env + shell_quote(card.executable.string()) + " " +
+                                               shell_quote(card.name) + " 2>&1");
+        std::map<std::string, std::string> reported;
+        std::istringstream lines(output);
+        std::string line;
+        while (std::getline(lines, line)) {
+            std::cout << "  | " << line << "\n";
+            Condition c;
+            if (!line.empty() && line[0] != ''#'' && line.find(" = ") != std::string::npos && parse_condition(line, c))
+                reported[c.key] = c.value;
+        }
+        std::vector<std::string> problems;
+        if (exit_code != 0) problems.push_back("exited with status " + std::to_string(exit_code));
+        std::map<std::string, std::string> thresholds;
+        for (const auto& r : card.results) {
+            const std::string* fact = lookup(r.value, card.situation, sets);
+            const std::string expected = fact ? *fact : r.value;
+            const std::string shown = fact ? r.value + " (" + expected + ")" : expected;
+            if (r.key.size() > 6 && r.key.compare(r.key.size() - 6, 6, "_score") == 0)
+                thresholds[r.key] += (thresholds[r.key].empty() ? "" : ", ") + r.op + " " + expected;
+            auto it = reported.find(r.key);
+            if (it == reported.end()) problems.push_back("did not report " + r.key);
+            else if (!compare(it->second, r.op, expected))
+                problems.push_back(r.key + " = " + it->second + ", needs " + r.op + " " + shown);
+        }
+        if (card.results.empty()) problems.push_back("declares no @Results to verify");
+
+        const double weight = [&] {
+            double w;
+            const std::string* f = lookup("weight", card.situation, {&card_facts});
+            return f && to_number(*f, w) ? w : 1.0;
+        }();
+        for (const auto& [key, value] : reported) {
+            double v;
+            if (key.size() <= 6 || key.compare(key.size() - 6, 6, "_score") != 0 || !to_number(value, v)) continue;
+            const std::string* b = lookup("baseline_" + key, card.situation, {&card_facts});
+            scores.push_back({card.name, key, v, weight, thresholds[key], b ? *b : ""});
+            if (baseline && exit_code == 0 && !card.facts_file.empty())
+                write_fact(card_facts_path, card.situation, "baseline_" + key, fmt(v));
+        }
+        if (problems.empty()) {
+            ++passed;
+            std::cout << "PASSED " << card.name << "\n";
+            record(card, "passed", "", reported);
+        } else {
+            ++failed;
+            std::string detail;
+            for (const auto& p : problems) detail += (detail.empty() ? "" : "; ") + p;
+            std::cout << "FAILED " << card.name << ": " << detail << "\n";
+            record(card, "failed", detail, reported);
+        }
+    }
+    if (list_only) return 0;
+
+    double weighted = 0, weights = 0;
+    for (const auto& s : scores) {
+        weighted += s.value * s.weight;
+        weights += s.weight;
+    }
+    const bool has_health = weights > 0;
+    const double health = has_health ? weighted / weights : 0;
+
+    if (!scores.empty()) {
+        std::cout << "\n--- SDD Health ---\n";
+        for (const auto& s : scores) {
+            std::cout << std::left << std::setw(32) << s.key << std::right << std::setw(6) << fmt(s.value);
+            if (!s.threshold.empty()) std::cout << "  (needs " << s.threshold << ")";
+            double b;
+            if (to_number(s.baseline, b)) {
+                const double d = s.value - b;
+                std::cout << "  baseline " << fmt(b) << " (" << (d >= 0 ? "+" : "") << fmt(d) << ")";
+            }
+            std::cout << "\n";
+        }
+        std::cout << "Overall health: " << fmt(health) << " / 100\n";
+        if (baseline) std::cout << "Baselines written to the facts files.\n";
+    }
+    if (!json_path.empty()) {
+        std::ofstream out(json_path);
+        out << "{\"facts\": " << json_string(facts_path.string()) << ", \"passed\": " << passed
+            << ", \"failed\": " << failed << ", \"skipped\": " << skipped << ", \"not_runnable\": " << not_compiled
+            << ", \"health\": " << (has_health ? fmt(health) : "null") << ", \"scores\": {";
+        for (size_t i = 0; i < scores.size(); ++i)
+            out << (i ? ", " : "") << json_string(scores[i].key) << ": " << fmt(scores[i].value);
+        out << "}, \"cards\": [";
+        for (size_t i = 0; i < json_cards.size(); ++i) out << (i ? ", " : "") << json_cards[i];
+        out << "]}\n";
+    }
+    std::cout << "\n--- SDD Summary ---\n"
+              << "Passed: " << passed << "\nFailed: " << failed << "\nSkipped (preconditions not met): " << skipped
+              << "\nNot compiled: " << not_compiled << std::endl;
+    return (failed == 0 && not_compiled == 0) ? 0 : 1;
+}
+');
+
+INSERT INTO kb_test_artifacts
+  (template, artifact, method, sort_order, name, location, purpose, format, conventions, skeleton)
+VALUES
+  ('testing',
+   'sdd-makefile',
+   'sdd',
+   10,
+   'SDD Makefile',
+   'tests/sorrel/sdd/Makefile',
+   'Compiles card_runner and every card, detects the environment and runs the cards: make run (results.json for sdd-record), make baseline.',
+   'GNU make; FACTS=<file> selects a hand-written environment facts file.',
+   'Cards are rebuilt when a header in cards/ changes. Card binaries are named after their source without .cpp.',
+   '# Builds the SDD card runner and every card, detects the environment and runs
+# the cards, which measure the codebase and score its health.
+#
+#   make            compile card_runner and cards/*.cpp
+#   make facts      write facts/detected.facts from the real environment
+#   make run        compile, detect facts, run all cards (non-zero exit on failure);
+#                   results and scores are also written to results.json (sdd-record stores them)
+#   make baseline   run, then write the measured scores into the facts files as baselines
+#   make run FACTS=facts/other.facts   use a hand-written environment facts file
+#   make clean
+#
+# Cards are C++ only; card_runner runs only compiled cards, so always build with make.
+
+CXX      ?= g++
+CXXFLAGS ?= -std=c++17 -O1 -Wall -Wextra
+
+CARD_SOURCES  := $(wildcard cards/*.cpp)
+CARD_BINARIES := $(CARD_SOURCES:.cpp=)
+CARD_HEADERS  := $(wildcard cards/*.h)
+FACTS ?= facts/detected.facts
+
+all: card_runner $(CARD_BINARIES)
+
+card_runner: card_runner.cpp
+	$(CXX) $(CXXFLAGS) $< -o $@
+
+cards/%: cards/%.cpp $(CARD_HEADERS)
+	$(CXX) $(CXXFLAGS) $< -o $@
+
+facts:
+	./detect_facts.sh > facts/detected.facts.tmp && mv facts/detected.facts.tmp facts/detected.facts
+	@cat facts/detected.facts
+
+run: all
+	@if [ "$(FACTS)" = "facts/detected.facts" ]; then $(MAKE) --no-print-directory facts; fi
+	./card_runner $(FACTS) --json results.json
+
+baseline: all
+	@if [ "$(FACTS)" = "facts/detected.facts" ]; then $(MAKE) --no-print-directory facts; fi
+	./card_runner $(FACTS) --json results.json --baseline
+
+clean:
+	rm -f card_runner $(CARD_BINARIES) facts/detected.facts results.json
+
+.PHONY: all facts run baseline clean
+');
+
+INSERT INTO kb_test_artifacts
+  (template, artifact, method, sort_order, name, location, purpose, format, conventions, skeleton)
+VALUES
+  ('testing',
+   'sdd-detect-facts',
+   'sdd',
+   11,
+   'Environment fact detection script',
+   'tests/sorrel/sdd/detect_facts.sh',
+   'Writes facts/detected.facts from probes of the real environment (tools, platform), which @Is and @Needs are checked against.',
+   'bash; prints a facts file on stdout (Situation: blocks of ''Is key = value'' lines).',
+   'Project probes go in detect_facts.local.sh. Card configuration and thresholds belong in the card''s own facts file, not here.',
+   '#!/usr/bin/env bash
+# Write facts about the real environment for card_runner (stdout). Card
+# configuration and thresholds live in the per-card facts files (facts/*.facts).
+# Facts are probed, never assumed: a card is only selected when its @Is
+# conditions are true here.
+#
+# This file holds the standard facts shared by all projects (see the
+# kb_sdd_facts catalogue). Put project-specific probes in
+# detect_facts.local.sh next to it: that file is sourced at the end, can use
+# have() and fact(), and is not overwritten when this file is updated.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")"
+
+have() { command -v "$1" >/dev/null 2>&1 && echo true || echo false; }
+fact() { echo "Is $1 = $2"; }
+
+echo "# Generated by detect_facts.sh on $(date -u +%Y-%m-%dT%H:%M:%SZ). Do not edit."
+echo "Situation: Default"
+fact platform "$(uname -s | tr ''[:upper:]'' ''[:lower:]'')"
+fact arch "$(uname -m)"
+fact python3_available "$(have python3)"
+fact gpp_available "$(have g++)"
+fact make_available "$(have make)"
+fact git_available "$(have git)"
+fact node_available "$(have node)"
+fact docker_available "$( (command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1) && echo true || echo false)"
+fact curl_available "$(have curl)"
+# Network: only probed when SDD_NETWORK_PROBE_URL is set (no unexpected traffic).
+if [[ -n "${SDD_NETWORK_PROBE_URL:-}" ]]; then
+    fact network_available "$( (curl -sfI --max-time 5 "$SDD_NETWORK_PROBE_URL" >/dev/null 2>&1) && echo true || echo false)"
+fi
+
+if [[ -f detect_facts.local.sh ]]; then
+    # shellcheck disable=SC1091
+    source detect_facts.local.sh
+fi
+');
+
+INSERT INTO kb_test_artifacts
+  (template, artifact, method, sort_order, name, location, purpose, format, conventions, skeleton)
+VALUES
+  ('testing',
+   'sdd-gitignore',
+   'sdd',
+   12,
+   'SDD .gitignore',
+   'tests/sorrel/sdd/.gitignore',
+   'Keeps compiled cards, the runner binary, detected facts and results.json out of version control.',
+   'gitignore patterns.',
+   'Card sources, headers and the per-card facts files (with their baselines) stay tracked.',
+   '# Built by the Makefile in this directory
+/card_runner
+# Compiled cards have no extension; sources and headers do.
+/cards/*
+!/cards/*.*
+/facts/detected.facts
+/results.json
+');
+
+INSERT INTO kb_test_artifacts
+  (template, artifact, method, sort_order, name, location, purpose, format, conventions, skeleton)
+VALUES
+  ('testing',
+   'sdd-health-header',
+   'sdd',
+   13,
+   'Health card support header',
+   'tests/sorrel/sdd/cards/sdd_health.h',
+   'Shared code of the health cards: reads the card''s facts (SDD_FACTS_FILE, SDD_FACT_<key> overrides), scans source files, recognises comment lines, scores densities and prints values and findings.',
+   'C++17 header, standard library only.',
+   'A card exits 2 when it cannot measure (missing fact, scan root or files), so it never passes vacuously.',
+   '#pragma once
+// sdd_health.h: shared code for SDD health cards.
+//
+// A health card measures one property of the codebase (placeholder markers,
+// hard-coded values, source length, assertion strength, error handling),
+// prints what it measured as "key = value" lines and scores it from 0 to 100.
+// It does not decide pass or fail: card_runner compares the reported values
+// with the @Results conditions, whose thresholds come from the card''s facts
+// file (facts/<name>.facts).
+//
+// Facts: card_runner passes the facts file and situation in SDD_FACTS_FILE and
+// SDD_SITUATION. Run by hand, a card reads facts/<its file> in situation
+// Default. Any fact can be overridden with an environment variable
+// SDD_FACT_<key> (the self-test card uses this to point cards at fixtures).
+//
+// Exit status: 0 when the card measured, 2 when it could not (missing fact,
+// scan root or files); card_runner reports the latter as a failure, so a
+// misconfigured card never passes vacuously.
+
+#include <algorithm>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <iomanip>
+#include <iostream>
+#include <map>
+#include <regex>
+#include <set>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace health {
+
+namespace fs = std::filesystem;
+
+inline std::string trim(const std::string& s) {
+    auto start = s.find_first_not_of(" \t\r\n");
+    if (start == std::string::npos) return "";
+    auto end = s.find_last_not_of(" \t\r\n");
+    return s.substr(start, end - start + 1);
+}
+
+// Splits on whitespace, or on sep when one is given.
+inline std::vector<std::string> split(const std::string& s, char sep = 0) {
+    std::vector<std::string> out;
+    if (sep == 0) {
+        std::istringstream in(s);
+        std::string w;
+        while (in >> w) out.push_back(w);
+        return out;
+    }
+    std::string part;
+    std::istringstream in(s);
+    while (std::getline(in, part, sep)) {
+        part = trim(part);
+        if (!part.empty()) out.push_back(part);
+    }
+    return out;
+}
+
+inline std::string format(double v) {
+    std::ostringstream out;
+    out << std::fixed << std::setprecision(1) << v;
+    return out.str();
+}
+
+// Facts of one situation of a facts file ("Situation: <name>" blocks of
+// "Is <key> = <value>" lines; # starts a comment line).
+class Facts {
+public:
+    explicit Facts(const std::string& default_file) {
+        const char* file = std::getenv("SDD_FACTS_FILE");
+        const char* sit = std::getenv("SDD_SITUATION");
+        path_ = file && *file ? std::string(file) : "facts/" + default_file;
+        situation_ = sit && *sit ? std::string(sit) : "Default";
+        std::ifstream in(path_);
+        if (!in) throw std::runtime_error("cannot open facts file " + path_);
+        std::string current = "Default", line;
+        bool found = false;
+        while (std::getline(in, line)) {
+            std::string t = trim(line);
+            if (t.empty() || t[0] == ''#'') continue;
+            if (t.rfind("Situation:", 0) == 0) {
+                current = trim(t.substr(10));
+                found = found || current == situation_;
+                continue;
+            }
+            if (current != situation_) continue;
+            size_t sp = t.find('' ''), eq = t.find(''='');
+            if (sp == std::string::npos || eq == std::string::npos || eq < sp) continue;
+            values_[trim(t.substr(sp + 1, eq - sp - 1))] = trim(t.substr(eq + 1));
+        }
+        if (!found) throw std::runtime_error("situation " + situation_ + " is not in " + path_);
+    }
+
+    bool has(const std::string& key) const {
+        return std::getenv(("SDD_FACT_" + key).c_str()) != nullptr || values_.count(key) > 0;
+    }
+    std::string get(const std::string& key) const {
+        if (const char* env = std::getenv(("SDD_FACT_" + key).c_str())) return env;
+        auto it = values_.find(key);
+        if (it == values_.end()) throw std::runtime_error("fact " + key + " is not in " + path_);
+        return it->second;
+    }
+    std::string get(const std::string& key, const std::string& fallback) const {
+        return has(key) ? get(key) : fallback;
+    }
+    double number(const std::string& key) const {
+        const std::string v = get(key);
+        try {
+            return std::stod(v);
+        } catch (const std::exception&) {
+            throw std::runtime_error("fact " + key + " = " + v + " is not a number");
+        }
+    }
+    double number(const std::string& key, double fallback) const { return has(key) ? number(key) : fallback; }
+    std::vector<std::string> list(const std::string& key, char sep = 0) const {
+        return has(key) ? split(get(key), sep) : std::vector<std::string>{};
+    }
+    const std::string& path() const { return path_; }
+
+private:
+    std::string path_, situation_;
+    std::map<std::string, std::string> values_;
+};
+
+struct SourceFile {
+    std::string rel;  // path relative to the repository root
+    std::string ext;  // extension with dot, or the file name for Makefile-like files
+    std::vector<std::string> lines;
+};
+
+// Reads the files selected by the facts repo_root (default ../../..), roots,
+// extensions, skip_dirs, exclude (path substrings) and name_pattern (regex on
+// the file name, optional). A missing root is an error, never an empty scan.
+inline std::vector<SourceFile> scan(const Facts& f) {
+    const fs::path repo = f.get("repo_root", "../../..");
+    const auto roots = f.list("roots");
+    const auto exts = f.list("extensions");
+    const auto skip_list = f.list("skip_dirs");
+    const std::set<std::string> skip(skip_list.begin(), skip_list.end());
+    const auto exclude = f.list("exclude");
+    const bool by_name = f.has("name_pattern");
+    const std::regex name_re(by_name ? f.get("name_pattern") : ".*");
+    if (roots.empty()) throw std::runtime_error("fact roots lists no directories");
+
+    auto wanted = [&](const fs::path& p) {
+        std::string ext = p.extension().string();
+        if (ext.empty()) ext = p.filename().string();
+        if (!exts.empty() && std::find(exts.begin(), exts.end(), ext) == exts.end()) return false;
+        if (by_name && !std::regex_search(p.filename().string(), name_re)) return false;
+        const std::string rel = fs::relative(p, repo).generic_string();
+        for (const auto& e : exclude)
+            if (rel.find(e) != std::string::npos) return false;
+        return true;
+    };
+    std::vector<fs::path> paths;
+    for (const auto& root : roots) {
+        const fs::path dir = repo / root;
+        if (!fs::exists(dir)) throw std::runtime_error("scan root " + dir.string() + " does not exist");
+        if (fs::is_regular_file(dir)) {
+            if (wanted(dir)) paths.push_back(dir);
+            continue;
+        }
+        for (auto it = fs::recursive_directory_iterator(dir); it != fs::recursive_directory_iterator(); ++it) {
+            if (it->is_directory() && skip.count(it->path().filename().string())) {
+                it.disable_recursion_pending();
+                continue;
+            }
+            if (it->is_regular_file() && wanted(it->path())) paths.push_back(it->path());
+        }
+    }
+    std::sort(paths.begin(), paths.end());
+    paths.erase(std::unique(paths.begin(), paths.end()), paths.end());
+
+    std::vector<SourceFile> files;
+    for (const auto& p : paths) {
+        std::ifstream in(p, std::ios::binary);
+        std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        if (content.find(''\0'') != std::string::npos) continue;  // binary file
+        SourceFile sf;
+        sf.rel = fs::relative(p, repo).generic_string();
+        sf.ext = p.extension().string().empty() ? p.filename().string() : p.extension().string();
+        std::istringstream lines(content);
+        std::string line;
+        while (std::getline(lines, line)) sf.lines.push_back(line);
+        files.push_back(std::move(sf));
+    }
+    return files;
+}
+
+// Comment prefixes by file type, for skipping comment lines.
+inline bool is_comment(const SourceFile& f, const std::string& trimmed) {
+    static const std::set<std::string> hash = {".py", ".sh", ".bash", ".rb", ".pl", ".yml", ".yaml", ".toml",
+                                               ".conf", ".cfg", ".mk", "Makefile", ".r", ".R"};
+    static const std::set<std::string> dashes = {".sql", ".tissql", ".lua", ".hs"};
+    if (trimmed.empty()) return false;
+    if (hash.count(f.ext)) return trimmed[0] == ''#'';
+    if (dashes.count(f.ext)) return trimmed.rfind("--", 0) == 0;
+    if (f.ext == ".php" && trimmed[0] == ''#'') return true;
+    return trimmed.rfind("//", 0) == 0 || trimmed.rfind("/*", 0) == 0 || trimmed[0] == ''*'';
+}
+
+inline size_t code_lines(const std::vector<SourceFile>& files) {
+    size_t n = 0;
+    for (const auto& f : files)
+        for (const auto& l : f.lines)
+            if (!trim(l).empty()) ++n;
+    return n;
+}
+
+// 100 while findings per 1000 lines stay at or below `full`, falling linearly
+// to 0 at `zero`.
+inline double density_score(double findings, size_t lines, double full, double zero) {
+    if (zero <= full) throw std::runtime_error("zero_score_density must exceed full_score_density");
+    const double density = lines ? findings * 1000.0 / static_cast<double>(lines) : 0.0;
+    if (density <= full) return 100.0;
+    if (density >= zero) return 0.0;
+    return 100.0 * (zero - density) / (zero - full);
+}
+
+// Collects results and the worst findings (printed as "# " lines, so they
+// never look like results).
+class Report {
+public:
+    explicit Report(size_t max_details) : max_details_(max_details) {}
+    void value(const std::string& key, double v, bool integer = false) {
+        std::cout << key << " = " << (integer ? std::to_string(static_cast<long long>(v)) : format(v)) << "\n";
+    }
+    void count(const std::string& key, size_t v) { std::cout << key << " = " << v << "\n"; }
+    void finding(const std::string& text) {
+        ++total_;
+        if (details_.size() < max_details_) details_.push_back(text);
+    }
+    void note(const std::string& text) { notes_.push_back(text); }
+    void flush() {
+        for (const auto& n : notes_) std::cout << "# " << n << "\n";
+        for (const auto& d : details_) std::cout << "# " << d << "\n";
+        if (total_ > details_.size())
+            std::cout << "# ... and " << (total_ - details_.size()) << " more (raise max_details to list them)\n";
+    }
+
+private:
+    size_t max_details_, total_ = 0;
+    std::vector<std::string> details_, notes_;
+};
+
+inline std::string excerpt(const std::string& line) {
+    std::string t = trim(line);
+    return t.size() > 100 ? t.substr(0, 97) + "..." : t;
+}
+
+// Runs a card''s measurement: checks the card name, loads its facts and turns
+// configuration errors into exit status 2 with the reason.
+inline int run_card(int argc, char** argv, const std::string& name, const std::string& facts_file,
+                    const std::function<void(const Facts&, Report&)>& measure) {
+    if (argc < 2 || name != argv[1]) {
+        std::cerr << "unknown card: " << (argc < 2 ? "(none)" : argv[1]) << " (this program runs " << name << ")\n";
+        return 2;
+    }
+    try {
+        Facts facts(facts_file);
+        Report report(static_cast<size_t>(facts.number("max_details", 10)));
+        measure(facts, report);
+        report.flush();
+        return 0;
+    } catch (const std::exception& e) {
+        std::cout << "# cannot measure: " << e.what() << "\n";
+        return 2;
+    }
+}
+
+}  // namespace health
+');
+
+INSERT INTO kb_test_artifacts
+  (template, artifact, method, sort_order, name, location, purpose, format, conventions, skeleton)
+VALUES
+  ('testing',
+   'sdd-placeholders-card',
+   'sdd',
+   20,
+   'Health card measure_placeholders',
+   'tests/sorrel/sdd/cards/PlaceholdersCard.cpp',
+   'Marker words and phrases of unfinished work (listed in its facts) per 1000 lines of code; placeholder_score.',
+   'C++17 card using cards/sdd_health.h; configured by facts/placeholders.facts.',
+   'Shared tooling: replaced by sdd-init --update. Tune the facts file, not the card.',
+   '// @Card: measure_placeholders
+// @Situation Default
+// @Facts placeholders.facts
+// @Results placeholder_score >= min_score
+
+// Measures markers of unfinished work left in code: the marker words (whole
+// words, case-sensitive) and phrases (case-insensitive) listed in the facts.
+// A line counts once. The score falls with the number of marked lines per 1000
+// lines of code, from 100 at full_score_density to 0 at zero_score_density.
+
+#include "sdd_health.h"
+
+int main(int argc, char** argv) {
+    return health::run_card(argc, argv, "measure_placeholders", "placeholders.facts",
+                            [](const health::Facts& f, health::Report& r) {
+        const auto markers = f.list("markers");
+        const auto phrases = f.list("phrases", ''|'');
+        if (markers.empty() && phrases.empty()) throw std::runtime_error("facts list no markers or phrases");
+        std::string alternatives;
+        for (const auto& m : markers) alternatives += (alternatives.empty() ? "" : "|") + m;
+        const std::regex marker_re(alternatives.empty() ? "$^" : "(^|[^A-Za-z0-9_])(" + alternatives + ")($|[^A-Za-z0-9_])");
+        std::vector<std::string> lower_phrases;
+        for (auto p : phrases) {
+            std::transform(p.begin(), p.end(), p.begin(), ::tolower);
+            lower_phrases.push_back(p);
+        }
+
+        const auto files = health::scan(f);
+        if (files.empty()) throw std::runtime_error("no files matched roots and extensions");
+        size_t count = 0;
+        std::set<std::string> marked_files;
+        for (const auto& file : files) {
+            for (size_t i = 0; i < file.lines.size(); ++i) {
+                const std::string& line = file.lines[i];
+                bool hit = std::regex_search(line, marker_re);
+                if (!hit && !lower_phrases.empty()) {
+                    std::string lower = line;
+                    std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
+                    for (const auto& p : lower_phrases) hit = hit || lower.find(p) != std::string::npos;
+                }
+                if (!hit) continue;
+                ++count;
+                marked_files.insert(file.rel);
+                r.finding(file.rel + ":" + std::to_string(i + 1) + ": " + health::excerpt(line));
+            }
+        }
+        const size_t lines = health::code_lines(files);
+        r.count("placeholder_files_scanned", files.size());
+        r.count("placeholder_lines_of_code", lines);
+        r.count("placeholder_count", count);
+        r.count("placeholder_files", marked_files.size());
+        r.value("placeholder_density_per_kloc", lines ? count * 1000.0 / lines : 0.0);
+        r.value("placeholder_score", health::density_score(count, lines, f.number("full_score_density"),
+                                                            f.number("zero_score_density")));
+    });
+}
+');
+
+INSERT INTO kb_test_artifacts
+  (template, artifact, method, sort_order, name, location, purpose, format, conventions, skeleton)
+VALUES
+  ('testing',
+   'sdd-placeholders-facts',
+   'sdd',
+   21,
+   'Facts for measure_placeholders',
+   'tests/sorrel/sdd/facts/placeholders.facts',
+   'Scan roots, patterns, scoring parameters and thresholds of measure_placeholders.',
+   'Situation: Default block of ''Is key = value'' lines; # comment lines.',
+   'Project-owned once written (never replaced by --update). Paths are relative to repo_root, which is relative to tests/sorrel/sdd. make baseline records the measured score as baseline_<key>.',
+   '# Facts for card measure_placeholders (cards/PlaceholdersCard.cpp): markers of
+# unfinished work in code. Paths are relative to repo_root, which is relative
+# to tests/sorrel/sdd. Values are space separated; phrases are | separated.
+Situation: Default
+Is repo_root = ../../..
+Is roots = .
+Is extensions = .py .c .cc .cpp .h .hpp .go .rs .java .kt .js .jsx .ts .tsx .rb .php .cs .swift .sh
+Is skip_dirs = .git .hg .svn node_modules vendor build dist target out __pycache__ .venv venv .tox .mypy_cache .pytest_cache coverage
+# The SDD suite itself names the markers; documentation is not code.
+Is exclude = tests/sorrel/sdd/
+Is markers = TODO FIXME XXX HACK TBD
+Is phrases = not implemented yet|placeholder implementation|lorem ipsum
+# Score: 100 up to full_score_density marked lines per 1000 lines, 0 at zero_score_density.
+Is full_score_density = 0
+Is zero_score_density = 5
+Is min_score = 90
+Is weight = 1
+Is max_details = 10
+');
+
+INSERT INTO kb_test_artifacts
+  (template, artifact, method, sort_order, name, location, purpose, format, conventions, skeleton)
+VALUES
+  ('testing',
+   'sdd-hardcoded-values-card',
+   'sdd',
+   22,
+   'Health card measure_hardcoded_values',
+   'tests/sorrel/sdd/cards/HardcodedValuesCard.cpp',
+   'Credentials, URLs, IP addresses, absolute paths, ports and magic numbers written into code, weighted per category, per 1000 lines; hardcoded_values_score and hardcoded_credentials.',
+   'C++17 card using cards/sdd_health.h; configured by facts/hardcoded_values.facts.',
+   'Shared tooling: replaced by sdd-init --update. Tune the facts file, not the card.',
+   '// @Card: measure_hardcoded_values
+// @Situation Default
+// @Facts hardcoded_values.facts
+// @Results hardcoded_values_score >= min_score
+// @Results hardcoded_credentials <= max_credentials
+
+// Measures values written into code instead of configuration or named
+// constants, by category:
+//   credentials    password/secret/key/token assignments, private key blocks
+//   urls           http(s) URLs
+//   ips            IPv4 addresses
+//   paths          absolute user or system paths in string literals
+//   ports          port numbers assigned, or appended to localhost or an IPv4 address
+//   magic_numbers  numeric literals outside constant definitions, other than
+//                  allowed_numbers; a value labelled by a quoted key in a data
+//                  record ("priority": 9) is named, not magic; Python
+//                  docstrings are documentation and C++ raw string literals
+//                  (R"(...)") are embedded text such as CSS or scripts
+// Comment lines are skipped; a finding whose text contains one of the allowed
+// substrings is not counted. Each category has a weight; the score falls with
+// the weighted findings per 1000 lines of code.
+
+#include "sdd_health.h"
+
+namespace {
+
+struct Category {
+    std::string name;
+    std::regex pattern;
+};
+
+// Removes string literal contents so numbers inside strings are not counted.
+std::string strip_strings(const std::string& line) {
+    std::string out;
+    char quote = 0;
+    for (size_t i = 0; i < line.size(); ++i) {
+        char c = line[i];
+        if (quote) {
+            if (c == ''\\'') ++i;
+            else if (c == quote) { quote = 0; out += c; }
+            continue;
+        }
+        if (c == ''"'' || c == ''\'''') quote = c;
+        out += c;
+    }
+    return out;
+}
+
+// Cuts a trailing comment (after removing strings, so quoted # and // stay).
+std::string strip_comment(const std::string& code, const std::string& ext) {
+    size_t cut = code.find("//");
+    if (ext == ".py" || ext == ".sh" || ext == ".rb" || ext == ".pl" || ext == "Makefile") cut = code.find(" #");
+    if (ext == ".sql" || ext == ".tissql") cut = code.find("--");
+    return cut == std::string::npos ? code : code.substr(0, cut);
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    return health::run_card(argc, argv, "measure_hardcoded_values", "hardcoded_values.facts",
+                            [](const health::Facts& f, health::Report& r) {
+        const auto icase = std::regex::ECMAScript | std::regex::icase;
+        const std::vector<Category> categories = {
+            {"credentials", std::regex("(password|passwd|secret|api_?key|access_?key|private_?key|auth_?token|token)"
+                                       "[A-Za-z0-9_]*[\"'']?\\s*[:=]\\s*[\"''][^\"''\\s$%{<][^\"''\\s]{3,}[\"'']|-----BEGIN [A-Z ]*PRIVATE KEY", icase)},
+            {"urls", std::regex("https?://[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*", icase)},
+            {"ips", std::regex("(^|[^0-9.])([0-9]{1,3}\\.){3}[0-9]{1,3}($|[^0-9.])")},
+            {"paths", std::regex("[\"''](/(home|root|Users|tmp|var|etc|opt|usr|srv|mnt)/|[A-Za-z]:\\\\)")},
+            {"ports", std::regex("(\\bport[A-Za-z_]*\\s*[:=]\\s*[0-9]{2,5}\\b|(localhost|([0-9]{1,3}\\.){3}[0-9]{1,3}):[0-9]{2,5}\\b)", icase)},
+        };
+        const std::regex keyed_re("[\"'']\\s*:\\s*$");
+        const std::regex number_re("(^|[^A-Za-z0-9_.])(-?(0[xX][0-9A-Fa-f]+|[0-9]+(\\.[0-9]+)?))(?![A-Za-z0-9_.])");
+        const std::regex constant_re(f.get("constant_pattern",
+            "^\\s*([A-Z][A-Z0-9_]*\\s*(:[^=]*)?=|#\\s*define\\b|(static\\s+)?(inline\\s+)?(const|constexpr|final|enum)\\b)"));
+        const auto allowed = f.list("allowed", ''|'');
+        const auto allowed_numbers_list = f.list("allowed_numbers");
+        const std::set<std::string> allowed_numbers(allowed_numbers_list.begin(), allowed_numbers_list.end());
+        std::map<std::string, double> weight;
+        std::map<std::string, size_t> counts;
+        for (const auto& c : categories) weight[c.name] = f.number("weight_" + c.name);
+        weight["magic_numbers"] = f.number("weight_magic_numbers");
+
+        auto is_allowed = [&](const std::string& text) {
+            for (const auto& a : allowed)
+                if (text.find(a) != std::string::npos) return true;
+            return false;
+        };
+        const auto files = health::scan(f);
+        if (files.empty()) throw std::runtime_error("no files matched roots and extensions");
+        double weighted = 0;
+        const std::regex raw_open("R\"([^ ()\\\\]{0,16})\\(");
+        for (const auto& file : files) {
+            bool in_docstring = false;
+            std::string raw_close;  // ")delim\"" while inside a C++ raw string literal
+            const bool cpp_file = (file.ext == ".cpp" || file.ext == ".cc" || file.ext == ".h" ||
+                                               file.ext == ".hpp" || file.ext == ".cxx");
+            for (size_t i = 0; i < file.lines.size(); ++i) {
+                const std::string& line = file.lines[i];
+                const std::string t = health::trim(line);
+                // Python docstrings: lines inside or opening/closing a triple-quoted string.
+                bool docstring_line = in_docstring;
+                if (file.ext == ".py") {
+                    size_t quotes = 0;
+                    for (const char* tq : {"\"\"\"", "\''\''\''"})
+                        for (size_t p = line.find(tq); p != std::string::npos; p = line.find(tq, p + 3)) ++quotes;
+                    docstring_line = docstring_line || quotes > 0;
+                    if (quotes % 2 == 1) in_docstring = !in_docstring;
+                }
+                if (cpp_file) {
+                    if (!raw_close.empty()) {
+                        docstring_line = true;
+                        if (line.find(raw_close) != std::string::npos) raw_close.clear();
+                    } else {
+                        std::smatch rm;
+                        if (std::regex_search(line, rm, raw_open)) {
+                            const std::string close = ")" + rm[1].str() + "\"";
+                            if (line.find(close, static_cast<size_t>(rm.position(0) + rm.length(0))) == std::string::npos) {
+                                raw_close = close;  // the literal continues on the next lines
+                                docstring_line = true;
+                            }
+                        }
+                    }
+                }
+                if (t.empty() || health::is_comment(file, t)) continue;
+                const std::string where = file.rel + ":" + std::to_string(i + 1) + ": ";
+                for (const auto& c : categories) {
+                    std::smatch m;
+                    if (!std::regex_search(line, m, c.pattern) || is_allowed(m.str(0)) || is_allowed(line)) continue;
+                    ++counts[c.name];
+                    weighted += weight[c.name];
+                    r.finding(where + c.name + ": " + health::excerpt(line));
+                }
+                if (weight["magic_numbers"] <= 0 || docstring_line || std::regex_search(line, constant_re)) continue;
+                const std::string code = strip_comment(strip_strings(line), file.ext);
+                for (auto it = std::sregex_iterator(code.begin(), code.end(), number_re); it != std::sregex_iterator(); ++it) {
+                    const std::string n = (*it)[2].str();
+                    if (allowed_numbers.count(n)) continue;
+                    const std::string before = code.substr(0, it->position(2));
+                    if (std::regex_search(before, keyed_re)) continue;  // "key": value in a data record
+                    ++counts["magic_numbers"];
+                    weighted += weight["magic_numbers"];
+                    r.finding(where + "magic number " + n + ": " + health::excerpt(line));
+                }
+            }
+        }
+        const size_t lines = health::code_lines(files);
+        r.count("hardcoded_files_scanned", files.size());
+        r.count("hardcoded_lines_of_code", lines);
+        for (const auto& c : categories) r.count("hardcoded_" + c.name, counts[c.name]);
+        r.count("hardcoded_magic_numbers", counts["magic_numbers"]);
+        r.value("hardcoded_weighted_density_per_kloc", lines ? weighted * 1000.0 / lines : 0.0);
+        r.value("hardcoded_values_score", health::density_score(weighted, lines, f.number("full_score_density"),
+                                                                 f.number("zero_score_density")));
+    });
+}
+');
+
+INSERT INTO kb_test_artifacts
+  (template, artifact, method, sort_order, name, location, purpose, format, conventions, skeleton)
+VALUES
+  ('testing',
+   'sdd-hardcoded-values-facts',
+   'sdd',
+   23,
+   'Facts for measure_hardcoded_values',
+   'tests/sorrel/sdd/facts/hardcoded_values.facts',
+   'Scan roots, patterns, scoring parameters and thresholds of measure_hardcoded_values.',
+   'Situation: Default block of ''Is key = value'' lines; # comment lines.',
+   'Project-owned once written (never replaced by --update). Paths are relative to repo_root, which is relative to tests/sorrel/sdd. make baseline records the measured score as baseline_<key>.',
+   '# Facts for card measure_hardcoded_values (cards/HardcodedValuesCard.cpp):
+# credentials, URLs, IP addresses, absolute paths, ports and magic numbers
+# written into code. Tests are excluded: fixtures legitimately hard-code values.
+Situation: Default
+Is repo_root = ../../..
+Is roots = .
+Is extensions = .py .c .cc .cpp .h .hpp .go .rs .java .kt .js .jsx .ts .tsx .rb .php .cs .swift .sh
+Is skip_dirs = .git .hg .svn node_modules vendor build dist target out __pycache__ .venv venv .tox .mypy_cache .pytest_cache coverage tests test spec __tests__ testdata fixtures
+Is exclude = tests/sorrel/sdd/ test_ _test. .test. .spec.
+# Findings containing one of these (| separated) are accepted, e.g. XML namespaces or documented defaults.
+Is allowed = www.w3.org|schemas.openxmlformats.org|example.com|example.org
+Is allowed_numbers = 0 1 2 -1 10 100 1000 0.0 0.5 1.0 100.0 1000.0
+# A line defining a named constant may contain numbers (ECMAScript regex).
+# Is constant_pattern = ^\s*[A-Z][A-Z0-9_]*\s*=
+# Weight of one finding per category.
+Is weight_credentials = 10
+Is weight_urls = 2
+Is weight_ips = 2
+Is weight_paths = 3
+Is weight_ports = 2
+Is weight_magic_numbers = 0.5
+# Score: 100 up to full_score_density weighted findings per 1000 lines, 0 at zero_score_density.
+Is full_score_density = 2
+Is zero_score_density = 40
+Is min_score = 70
+Is max_credentials = 0
+Is weight = 1
+Is max_details = 10
+');
+
+INSERT INTO kb_test_artifacts
+  (template, artifact, method, sort_order, name, location, purpose, format, conventions, skeleton)
+VALUES
+  ('testing',
+   'sdd-source-length-card',
+   'sdd',
+   24,
+   'Health card measure_source_length',
+   'tests/sorrel/sdd/cards/SourceLengthCard.cpp',
+   'Share of code in lines beyond max_lines of over-long files; source_length_score and longest_file_lines.',
+   'C++17 card using cards/sdd_health.h; configured by facts/source_length.facts.',
+   'Shared tooling: replaced by sdd-init --update. Tune the facts file, not the card.',
+   '// @Card: measure_source_length
+// @Situation Default
+// @Facts source_length.facts
+// @Results source_length_score >= min_score
+// @Results longest_file_lines <= hard_max_lines
+
+// Measures how much code lives in over-long source files. Every line beyond
+// max_lines in a file is an excess line; the score is the share of lines that
+// are not excess (100 when no file is longer than max_lines). hard_max_lines
+// is the length no single file may exceed.
+
+#include "sdd_health.h"
+
+int main(int argc, char** argv) {
+    return health::run_card(argc, argv, "measure_source_length", "source_length.facts",
+                            [](const health::Facts& f, health::Report& r) {
+        const double max_lines = f.number("max_lines");
+        if (max_lines <= 0) throw std::runtime_error("max_lines must be positive");
+        const auto files = health::scan(f);
+        if (files.empty()) throw std::runtime_error("no files matched roots and extensions");
+        std::vector<std::pair<size_t, std::string>> lengths;
+        size_t total = 0, excess = 0, over = 0, longest = 0;
+        for (const auto& file : files) {
+            const size_t n = file.lines.size();
+            total += n;
+            longest = std::max(longest, n);
+            lengths.emplace_back(n, file.rel);
+            if (n > max_lines) {
+                ++over;
+                excess += n - static_cast<size_t>(max_lines);
+            }
+        }
+        std::sort(lengths.rbegin(), lengths.rend());
+        for (const auto& [n, rel] : lengths)
+            if (n > max_lines) r.finding(rel + ": " + std::to_string(n) + " lines");
+        r.count("source_files_scanned", files.size());
+        r.count("source_total_lines", total);
+        r.count("files_over_max_lines", over);
+        r.count("longest_file_lines", longest);
+        r.value("mean_file_lines", static_cast<double>(total) / files.size());
+        r.count("excess_lines", excess);
+        r.value("source_length_score", total ? 100.0 * (1.0 - static_cast<double>(excess) / total) : 100.0);
+    });
+}
+');
+
+INSERT INTO kb_test_artifacts
+  (template, artifact, method, sort_order, name, location, purpose, format, conventions, skeleton)
+VALUES
+  ('testing',
+   'sdd-source-length-facts',
+   'sdd',
+   25,
+   'Facts for measure_source_length',
+   'tests/sorrel/sdd/facts/source_length.facts',
+   'Scan roots, patterns, scoring parameters and thresholds of measure_source_length.',
+   'Situation: Default block of ''Is key = value'' lines; # comment lines.',
+   'Project-owned once written (never replaced by --update). Paths are relative to repo_root, which is relative to tests/sorrel/sdd. make baseline records the measured score as baseline_<key>.',
+   '# Facts for card measure_source_length (cards/SourceLengthCard.cpp): code in
+# over-long source files. Lines beyond max_lines in a file are excess lines;
+# the score is the share of all lines that are not excess.
+Situation: Default
+Is repo_root = ../../..
+Is roots = .
+Is extensions = .py .c .cc .cpp .h .hpp .go .rs .java .kt .js .jsx .ts .tsx .rb .php .cs .swift .sh
+Is skip_dirs = .git .hg .svn node_modules vendor build dist target out __pycache__ .venv venv .tox .mypy_cache .pytest_cache coverage
+Is exclude = tests/sorrel/sdd/
+Is max_lines = 500
+Is hard_max_lines = 2000
+Is min_score = 85
+Is weight = 1
+Is max_details = 10
+');
+
+INSERT INTO kb_test_artifacts
+  (template, artifact, method, sort_order, name, location, purpose, format, conventions, skeleton)
+VALUES
+  ('testing',
+   'sdd-weak-assertions-card',
+   'sdd',
+   26,
+   'Health card measure_assertion_strength',
+   'tests/sorrel/sdd/cards/WeakAssertionsCard.cpp',
+   'Share of strong assertions in test files: tautologies, bare truthiness, existence and non-emptiness checks and Python tests without assertions are weak; assertion_strength_score.',
+   'C++17 card using cards/sdd_health.h; configured by facts/weak_assertions.facts.',
+   'Shared tooling: replaced by sdd-init --update. Tune the facts file, not the card.',
+   '// @Card: measure_assertion_strength
+// @Situation Default
+// @Facts weak_assertions.facts
+// @Results assertion_strength_score >= min_score
+// @Results assertions_found >= min_assertions
+
+// Measures how much the tests actually check. An assertion is weak when it
+// only proves that something exists or is truthy, or cannot fail:
+//   tautologies      assert True, EXPECT_TRUE(true), assertTrue(True)
+//   truthiness       assert result, EXPECT_TRUE(ptr), expect(x).toBeTruthy()
+//   existence        is not None, toBeDefined(), assertNotNull, not_to be_nil
+//   non-emptiness    len(x) > 0, toBeGreaterThan(0), assertNotEmpty
+// A Python test function (def test_... or testX...) that neither asserts, raises,
+// fails nor calls a checking helper (then_, verify_, check_, expect_ or the
+// fact assertion_helpers) counts as one weak assertion. The score is the share of strong assertions; patterns from
+// the fact extra_weak_patterns (| separated regexes) are also weak.
+
+#include "sdd_health.h"
+
+namespace {
+
+const std::regex& assertion_re() {
+    static const std::regex re(
+        "(^\\s*assert\\b|\\bself\\.assert[A-Za-z]*\\s*\\(|\\b(EXPECT|ASSERT|CHECK|REQUIRE)(_[A-Z_]+)?\\s*\\(|"
+        "\\bassert\\s*\\(|\\bexpect\\s*\\(|\\bassert\\.[A-Za-z]+\\s*\\(|\\b(assert|refute)_[a-z_]+\\b|"
+        "\\$this->assert[A-Za-z]*\\s*\\(|\\b(assert|require)\\.[A-Z][A-Za-z]*\\s*\\(|\\bt\\.(Error|Errorf|Fatal|Fatalf)\\s*\\(|"
+        "\\bpytest\\.raises\\b|\\bassertRaises\\b|\\bassertThrows\\b|\\bEXPECT_THROW\\b|\\bASSERT_THROW\\b)");
+    return re;
+}
+
+const std::vector<std::regex>& weak_patterns() {
+    static const std::string atom = "!?\\s*[A-Za-z_][A-Za-z0-9_.\\[\\]\"''>-]*";  // a name, attribute or subscript
+    static const std::vector<std::regex> res = {
+        // tautologies
+        std::regex("^\\s*assert\\s*\\(?\\s*(True|1|true)\\s*\\)?\\s*(,.*)?;?$"),
+        std::regex("\\b(EXPECT|ASSERT|CHECK|REQUIRE)(_TRUE|_FALSE)?\\s*\\(\\s*(true|false|1|0)\\s*\\)"),
+        std::regex("assert(True|False)\\s*\\(\\s*(True|False|true|false)\\s*[,)]"),
+        // truthiness of a bare value
+        std::regex("^\\s*assert\\s+(not\\s+)?[A-Za-z_][A-Za-z0-9_.\\[\\]\"'']*\\s*(,.*)?$"),
+        std::regex("\\bassert(True|False)\\s*\\(\\s*" + atom + "\\s*[,)]"),
+        std::regex("\\b(EXPECT|ASSERT)_(TRUE|FALSE)\\s*\\(\\s*" + atom + "\\s*\\)"),
+        std::regex("\\b(assert|CHECK|REQUIRE)\\s*\\(\\s*" + atom + "\\s*\\)"),
+        std::regex("\\.(toBeTruthy|toBeFalsy|toBeDefined)\\s*\\(\\s*\\)|\\.to\\.(be\\.ok|exist)\\b|\\bassert\\.ok\\s*\\("),
+        std::regex("\\bto\\s+be_(truthy|falsey)\\b|\\bassert\\s+[A-Za-z_][A-Za-z0-9_.]*\\s*$"),
+        std::regex("\\b(assert|require)\\.(True|False)\\s*\\(\\s*t\\s*,\\s*" + atom + "\\s*\\)"),
+        // existence
+        std::regex("^\\s*assert\\s+((?!\\band\\b|\\bor\\b|==|!=|<|>).)+\\s+is\\s+not\\s+None\\s*(,.*)?$|^\\s*assert\\s+isinstance\\s*\\("),
+        std::regex("\\bassertIsNotNone\\s*\\(|\\bassertNotNull\\s*\\(|\\b(assert|require)\\.NotNil\\s*\\(|\\bassert_not_nil\\b|"
+                   "\\brefute_nil\\b|\\bnot_to\\s+be_nil\\b|\\.not\\.(toBeNull|toBeUndefined)\\s*\\(\\s*\\)|"
+                   "\\b(EXPECT|ASSERT)_NE\\s*\\([^,]+,\\s*(nullptr|NULL)\\s*\\)"),
+        // non-emptiness
+        std::regex("^\\s*assert\\s+len\\s*\\(.+\\)\\s*(>\\s*0|>=\\s*1|!=\\s*0)\\s*(,.*)?$"),
+        std::regex("\\.toBeGreaterThan\\s*\\(\\s*0\\s*\\)|\\bassertNotEmpty\\s*\\(|\\b(assert|require)\\.NotEmpty\\s*\\(|"
+                   "\\bassertGreater\\s*\\(\\s*len\\s*\\(.+\\)\\s*,\\s*0\\s*\\)"),
+    };
+    return res;
+}
+
+size_t indent_of(const std::string& line) { return line.find_first_not_of(" \t"); }
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    return health::run_card(argc, argv, "measure_assertion_strength", "weak_assertions.facts",
+                            [](const health::Facts& f, health::Report& r) {
+        std::vector<std::regex> weak = weak_patterns();
+        for (const auto& p : f.list("extra_weak_patterns", ''|'')) weak.emplace_back(p);
+        const std::regex python_test("^(\\s*)(async\\s+)?def\\s+test(_|[A-Z])[A-Za-z0-9_]*\\s*\\(");
+        // Python test bodies count as checking when they assert, raise, fail, or call a
+        // checking helper (then_..., verify_..., check_..., expect_... or the fact assertion_helpers).
+        std::string helpers = "\\bassert|\\braise\\b|\\bpytest\\.(raises|fail)\\b|\\bfail[A-Za-z_]*\\s*\\(|"
+                              "\\b(then|verify|check|expect)_[A-Za-z0-9_]*\\s*\\(";
+        for (const auto& h : f.list("assertion_helpers", ''|'')) helpers += "|" + h;
+        const std::regex python_check(helpers);
+
+        const auto files = health::scan(f);
+        size_t assertions = 0, weak_count = 0, empty_tests = 0, tests = 0;
+        for (const auto& file : files) {
+            for (size_t i = 0; i < file.lines.size(); ++i) {
+                const std::string& line = file.lines[i];
+                const std::string t = health::trim(line);
+                if (t.empty() || health::is_comment(file, t)) continue;
+                if (t.rfind("#define", 0) == 0 || t.rfind("# define", 0) == 0) continue;  // defines a check macro
+                const std::string where = file.rel + ":" + std::to_string(i + 1) + ": ";
+                std::smatch m;
+                if (file.ext == ".py" && std::regex_search(line, m, python_test)) {
+                    ++tests;
+                    const size_t indent = m[1].length();
+                    bool checks = false;
+                    for (size_t j = i + 1; j < file.lines.size(); ++j) {
+                        const std::string body = file.lines[j];
+                        if (health::trim(body).empty()) continue;
+                        if (indent_of(body) <= indent) break;
+                        checks = checks || std::regex_search(body, python_check);
+                    }
+                    if (!checks) {
+                        ++empty_tests;
+                        r.finding(where + "test without assertions: " + health::excerpt(line));
+                    }
+                    continue;
+                }
+                if (!std::regex_search(line, assertion_re())) continue;
+                ++assertions;
+                for (const auto& w : weak) {
+                    if (!std::regex_search(line, w)) continue;
+                    ++weak_count;
+                    r.finding(where + "weak: " + health::excerpt(line));
+                    break;
+                }
+            }
+        }
+        const size_t units = assertions + empty_tests;
+        r.count("test_files_scanned", files.size());
+        r.count("python_test_functions", tests);
+        r.count("assertions_found", assertions);
+        r.count("weak_assertions", weak_count);
+        r.count("tests_without_assertions", empty_tests);
+        if (units == 0) r.note("no assertions found: the scan roots, extensions or name_pattern may be wrong");
+        r.value("assertion_strength_score", units ? 100.0 * (units - weak_count - empty_tests) / units : 0.0);
+    });
+}
+');
+
+INSERT INTO kb_test_artifacts
+  (template, artifact, method, sort_order, name, location, purpose, format, conventions, skeleton)
+VALUES
+  ('testing',
+   'sdd-weak-assertions-facts',
+   'sdd',
+   27,
+   'Facts for measure_assertion_strength',
+   'tests/sorrel/sdd/facts/weak_assertions.facts',
+   'Scan roots, patterns, scoring parameters and thresholds of measure_assertion_strength.',
+   'Situation: Default block of ''Is key = value'' lines; # comment lines.',
+   'Project-owned once written (never replaced by --update). Paths are relative to repo_root, which is relative to tests/sorrel/sdd. make baseline records the measured score as baseline_<key>.',
+   '# Facts for card measure_assertion_strength (cards/WeakAssertionsCard.cpp):
+# assertions that only check truthiness, existence or non-emptiness, or cannot
+# fail, and Python tests without assertions. Only test files are scanned.
+Situation: Default
+Is repo_root = ../../..
+Is roots = .
+Is extensions = .py .c .cc .cpp .h .hpp .go .rs .java .kt .js .jsx .ts .tsx .rb .php .cs .swift
+Is skip_dirs = .git .hg .svn node_modules vendor build dist target out __pycache__ .venv venv .tox .mypy_cache .pytest_cache coverage
+Is exclude = tests/sorrel/sdd/
+# Test files: file name regex (ECMAScript).
+Is name_pattern = (^test_|_test\.|\.test\.|\.spec\.|_spec\.|^test.*\.(cpp|cc|c|h)$|Test\.|Tests\.)
+# Extra weak patterns, | separated regexes, e.g. a project''s own helpers.
+# Is extra_weak_patterns = \bcheck_ok\(
+# Calls that check inside Python tests (| separated regexes), besides then_/verify_/check_/expect_ helpers.
+# Is assertion_helpers = \brun_scenario\(
+Is min_score = 80
+Is min_assertions = 1
+Is weight = 1
+Is max_details = 10
+');
+
+INSERT INTO kb_test_artifacts
+  (template, artifact, method, sort_order, name, location, purpose, format, conventions, skeleton)
+VALUES
+  ('testing',
+   'sdd-error-handling-card',
+   'sdd',
+   28,
+   'Health card measure_error_handling',
+   'tests/sorrel/sdd/cards/ErrorHandlingCard.cpp',
+   'Exception handlers that swallow errors without an explaining comment, or catch everything; error_handling_score.',
+   'C++17 card using cards/sdd_health.h; configured by facts/error_handling.facts.',
+   'Shared tooling: replaced by sdd-init --update. Tune the facts file, not the card.',
+   '// @Card: measure_error_handling
+// @Situation Default
+// @Facts error_handling.facts
+// @Results error_handling_score >= min_score
+
+// Measures how robustly errors are handled. Every exception handler is
+// counted; it is silent when its body only passes, continues or is empty and
+// no comment explains why, and broad when it catches everything (bare
+// "except:", "except BaseException", "catch (...)", "rescue Exception").
+// Go "if err != nil {}" with an empty body and promise .catch(() => {}) are
+// silent too. The score is the share of handlers that are neither silent nor
+// broad (broad counts half); with no handlers it is 100.
+
+#include "sdd_health.h"
+
+namespace {
+
+size_t indent_of(const std::string& line) { return line.find_first_not_of(" \t"); }
+
+bool has_comment(const std::string& line) {
+    return line.find(''#'') != std::string::npos || line.find("//") != std::string::npos ||
+           line.find("/*") != std::string::npos;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    return health::run_card(argc, argv, "measure_error_handling", "error_handling.facts",
+                            [](const health::Facts& f, health::Report& r) {
+        const std::regex py_handler("^(\\s*)except\\b([^:]*):\\s*(.*)$");
+        const std::regex py_broad("^\\s*except\\s*(BaseException\\b[^:]*)?:");
+        const std::regex c_handler("\\bcatch\\s*\\(([^)]*)\\)\\s*\\{(.*)$");
+        const std::regex rb_handler("^\\s*rescue\\b(.*)$");
+        const std::regex go_handler("\\bif\\s+err\\s*!=\\s*nil\\s*\\{(.*)$");
+        const std::regex js_silent("\\.catch\\s*\\(\\s*(\\(\\s*\\w*\\s*\\)|\\w+)\\s*=>\\s*(\\{\\s*\\}|null|undefined)\\s*\\)");
+        const std::regex silent_stmt("^(pass|\\.\\.\\.|continue|return|return None|nil)?$");
+
+        const auto files = health::scan(f);
+        if (files.empty()) throw std::runtime_error("no files matched roots and extensions");
+        size_t handlers = 0, silent = 0, broad = 0;
+        for (const auto& file : files) {
+            const auto& L = file.lines;
+            for (size_t i = 0; i < L.size(); ++i) {
+                const std::string t = health::trim(L[i]);
+                if (t.empty() || health::is_comment(file, t)) continue;
+                const std::string where = file.rel + ":" + std::to_string(i + 1) + ": ";
+                std::smatch m;
+                bool is_handler = false, is_silent = false, is_broad = false;
+                if (file.ext == ".py" && std::regex_search(L[i], m, py_handler)) {
+                    is_handler = true;
+                    is_broad = std::regex_search(L[i], py_broad);
+                    const size_t indent = m[1].length();
+                    std::string inline_body = health::trim(m[3].str());
+                    bool explained = has_comment(inline_body), only_silent = true;
+                    if (!inline_body.empty() && inline_body[0] != ''#'') {
+                        only_silent = std::regex_match(inline_body, silent_stmt);
+                    } else {
+                        for (size_t j = i + 1; j < L.size(); ++j) {
+                            const std::string b = health::trim(L[j]);
+                            if (b.empty()) continue;
+                            if (indent_of(L[j]) <= indent) break;
+                            if (b[0] == ''#'' || has_comment(b)) { explained = true; continue; }
+                            only_silent = only_silent && std::regex_match(b, silent_stmt);
+                        }
+                    }
+                    is_silent = only_silent && !explained;
+                } else if (std::regex_search(L[i], m, c_handler) || std::regex_search(L[i], m, go_handler)) {
+                    is_handler = true;
+                    const bool go = m.size() == 2;
+                    is_broad = !go && health::trim(m[1].str()) == "...";
+                    std::string rest = health::trim(m[m.size() - 1].str());
+                    bool explained = has_comment(rest), empty = true;
+                    if (rest.rfind("}", 0) != 0) {
+                        if (!rest.empty() && !explained) empty = false;
+                        for (size_t j = i + 1; empty && j < L.size(); ++j) {
+                            const std::string b = health::trim(L[j]);
+                            if (b.empty()) continue;
+                            if (b[0] == ''}'') break;
+                            if (b.rfind("//", 0) == 0 || b.rfind("/*", 0) == 0 || b[0] == ''*'') { explained = true; continue; }
+                            empty = false;
+                        }
+                    }
+                    is_silent = empty && !explained;
+                } else if (file.ext == ".rb" && std::regex_search(L[i], m, rb_handler)) {
+                    is_handler = true;
+                    const std::string what = health::trim(m[1].str());
+                    is_broad = what.empty() || what.rfind("Exception", 0) == 0 || what.rfind("=>", 0) == 0;
+                    std::string next;
+                    for (size_t j = i + 1; j < L.size() && next.empty(); ++j) next = health::trim(L[j]);
+                    is_silent = !has_comment(L[i]) && (what == "nil" || next == "end" || next.rfind("rescue", 0) == 0);
+                } else if (std::regex_search(L[i], js_silent)) {
+                    is_handler = is_silent = true;
+                }
+                if (!is_handler) continue;
+                ++handlers;
+                if (is_silent) {
+                    ++silent;
+                    r.finding(where + "silent handler: " + health::excerpt(L[i]));
+                } else if (is_broad) {
+                    ++broad;
+                    r.finding(where + "broad handler: " + health::excerpt(L[i]));
+                }
+            }
+        }
+        r.count("error_files_scanned", files.size());
+        r.count("error_handlers", handlers);
+        r.count("silent_handlers", silent);
+        r.count("broad_handlers", broad);
+        r.value("error_handling_score", handlers ? 100.0 * (handlers - silent - 0.5 * broad) / handlers : 100.0);
+    });
+}
+');
+
+INSERT INTO kb_test_artifacts
+  (template, artifact, method, sort_order, name, location, purpose, format, conventions, skeleton)
+VALUES
+  ('testing',
+   'sdd-error-handling-facts',
+   'sdd',
+   29,
+   'Facts for measure_error_handling',
+   'tests/sorrel/sdd/facts/error_handling.facts',
+   'Scan roots, patterns, scoring parameters and thresholds of measure_error_handling.',
+   'Situation: Default block of ''Is key = value'' lines; # comment lines.',
+   'Project-owned once written (never replaced by --update). Paths are relative to repo_root, which is relative to tests/sorrel/sdd. make baseline records the measured score as baseline_<key>.',
+   '# Facts for card measure_error_handling (cards/ErrorHandlingCard.cpp):
+# exception handlers that swallow errors silently or catch everything.
+Situation: Default
+Is repo_root = ../../..
+Is roots = .
+Is extensions = .py .c .cc .cpp .h .hpp .go .rs .java .kt .js .jsx .ts .tsx .rb .php .cs .swift .sh
+Is skip_dirs = .git .hg .svn node_modules vendor build dist target out __pycache__ .venv venv .tox .mypy_cache .pytest_cache coverage
+Is exclude = tests/sorrel/sdd/
+Is min_score = 90
+Is weight = 1
+Is max_details = 10
+');
+
+INSERT INTO kb_test_artifacts
+  (template, artifact, method, sort_order, name, location, purpose, format, conventions, skeleton)
+VALUES
+  ('testing',
+   'sdd-health-selftest-card',
+   'sdd',
+   30,
+   'Health card measure_health_card_detection',
+   'tests/sorrel/sdd/cards/HealthSelfTestCard.cpp',
+   'Runs every health card on fixtures with planted findings and on clean fixtures; detection_score and false_positives (weight 0: not part of overall health).',
+   'C++17 card using cards/sdd_health.h; configured by facts/health_selftest.facts.',
+   'Shared tooling: replaced by sdd-init --update. Tune the facts file, not the card.',
+   '// @Card: measure_health_card_detection
+// @Situation Default
+// @Facts health_selftest.facts
+// @Results detection_score >= min_score
+// @Results false_positives <= max_false_positives
+
+// Measures whether the health cards detect what they claim to. It writes
+// fixture files with a known number of planted findings into a temporary
+// directory, runs each compiled health card on them (overriding repo_root,
+// roots, extensions and exclude, keeping the project''s other facts) and
+// compares the counts reported with the planted counts. A clean fixture must
+// produce no findings.
+//
+// Planted text is assembled from pieces at run time so this source never
+// contains the findings itself.
+
+#include "sdd_health.h"
+
+#include <array>
+#include <cstdio>
+#include <unistd.h>
+
+namespace {
+
+struct Expectation {
+    std::string key;
+    size_t planted;
+};
+
+struct Fixture {
+    std::string card;     // compiled card, relative to the sdd directory
+    std::string name;     // card name (argv[1])
+    std::string facts;    // facts file the card normally uses
+    std::string extensions;
+    std::map<std::string, std::string> files;  // name -> content
+    std::vector<Expectation> expected;
+};
+
+std::map<std::string, std::string> parse(const std::string& output) {
+    std::map<std::string, std::string> values;
+    std::istringstream in(output);
+    std::string line;
+    while (std::getline(in, line)) {
+        size_t eq = line.find(" = ");
+        if (!line.empty() && line[0] != ''#'' && eq != std::string::npos)
+            values[health::trim(line.substr(0, eq))] = health::trim(line.substr(eq + 3));
+    }
+    return values;
+}
+
+std::string run(const std::string& command) {
+    std::array<char, 4096> buf{};
+    std::string out;
+    FILE* pipe = popen((command + " 2>&1").c_str(), "r");
+    if (!pipe) throw std::runtime_error("cannot run " + command);
+    while (fgets(buf.data(), buf.size(), pipe)) out += buf.data();
+    pclose(pipe);
+    return out;
+}
+
+std::string first_marker(const std::string& facts_file) {
+    setenv("SDD_FACTS_FILE", facts_file.c_str(), 1);
+    health::Facts facts("");
+    auto markers = facts.list("markers");
+    if (markers.empty()) throw std::runtime_error(facts_file + " lists no markers");
+    return markers[0];
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    return health::run_card(argc, argv, "measure_health_card_detection", "health_selftest.facts",
+                            [](const health::Facts& f, health::Report& r) {
+        const std::string facts_dir = f.get("facts_dir", "facts");
+        const std::string marker = first_marker(facts_dir + "/placeholders.facts");
+        unsetenv("SDD_FACTS_FILE");
+        const std::string q = "\"", eq = " = ";
+
+        std::vector<Fixture> fixtures = {
+            {"cards/PlaceholdersCard", "measure_placeholders", "placeholders.facts", ".py",
+             {{"marked.py", "x = 1  # " + marker + " one\ny = 2\n# " + marker + ": two\n"},
+              {"clean.py", "def f():\n    return 1\n"}},
+             {{"placeholder_count", 2}}},
+            {"cards/HardcodedValuesCard", "measure_hardcoded_values", "hardcoded_values.facts", ".py .cpp",
+             {{"values.py", std::string("pass") + "word" + eq + q + "hunter" + "2abc" + q + "\n" +
+                            "URL" + "_lower" + "case = None\nurl" + eq + q + "http" + "://docs" + ".internal-host.net/x" + q + "\n" +
+                            "host" + eq + q + "10." + "1.2.3" + q + "\n" +
+                            "addr" + eq + q + "10." + "4.5.6:" + "9000" + q + "\n" +
+                            "path" + eq + q + "/ho" + "me/alice/data" + q + "\n" +
+                            "server(port" + eq + "80" + "80)\n" +
+                            "timeout" + eq + "37" + "5 * scale\n"},
+              {"clean.py", "LIMIT = 375\ndef f(a):\n    \"\"\"Adds 1, e.g. f(41) == 42.\"\"\"\n    return a + 1\n\n"
+                           "rows.append({\"priority\": 9})\n\"\"\"Usage:\n    tool --set 42\n\"\"\"\n"},
+              {"page.cpp", std::string("const char* kCss = R") + "\"CSS(\nbody { margin: 375px; z-index: 375; }\n.a { width: 42%; }\n)CSS\";\n"}},
+             {{"hardcoded_credentials", 1}, {"hardcoded_urls", 1}, {"hardcoded_ips", 2}, {"hardcoded_paths", 1},
+              {"hardcoded_ports", 2}, {"hardcoded_magic_numbers", 2}}},
+            {"cards/SourceLengthCard", "measure_source_length", "source_length.facts", ".py", {}, {}},
+            {"cards/WeakAssertionsCard", "measure_assertion_strength", "weak_assertions.facts", ".py",
+             {{"test_planted.py",
+               "def test_weak():\n    result = make()\n    assert result\n    assert result is not None\n"
+               "    assert len(result) > 0\n    assert True\n    assert result == 3\n\n"
+               "def test_nothing():\n    make()\n"},
+              {"test_clean.py", "def test_value():\n    assert make() == 3\n    assert make() == 3 and make() is not None\n\n"
+                                "def testing_helper():\n    return make()\n"}},
+             {{"weak_assertions", 4}, {"tests_without_assertions", 1}}},
+            {"cards/ErrorHandlingCard", "measure_error_handling", "error_handling.facts", ".py .cpp",
+             {{"handlers.py", std::string("try:\n    f()\nexc") + "ept ValueError:\n    pass\n" +
+                              "try:\n    f()\nexc" + "ept:\n    log()\n"},
+              {"handlers.cpp", std::string("void g() {\n    try { f(); } cat") + "ch (...) {}\n}\n"},
+              {"clean.py", std::string("try:\n    f()\nexc") + "ept OSError:\n    pass  # optional cache\n"}},
+             {{"silent_handlers", 2}, {"broad_handlers", 1}}},
+        };
+        // Source length: one file of max_lines + 7 lines gives exactly 7 excess lines.
+        setenv("SDD_FACTS_FILE", (facts_dir + "/source_length.facts").c_str(), 1);
+        const size_t max_lines = static_cast<size_t>(health::Facts("").number("max_lines"));
+        unsetenv("SDD_FACTS_FILE");
+        std::string long_file;
+        for (size_t i = 0; i < max_lines + 7; ++i) long_file += "a = b\n";
+        fixtures[2].files = {{"long.py", long_file}, {"short.py", "a = b\n"}};
+        fixtures[2].expected = {{"excess_lines", 7}, {"files_over_max_lines", 1}};
+
+        const char* tmpdir = std::getenv("TMPDIR");
+        std::string tmpl = std::string(tmpdir && *tmpdir ? tmpdir : "/tmp") + "/sdd_selftest_XXXXXX";
+        if (!mkdtemp(tmpl.data())) throw std::runtime_error("cannot create a temporary directory in " + tmpl);
+        const std::string tmp = tmpl;
+        size_t planted = 0, detected = 0, false_positives = 0;
+        try {
+            for (const auto& fx : fixtures) {
+                if (!health::fs::exists(fx.card))
+                    throw std::runtime_error(fx.card + " is not compiled (run make)");
+                const std::string dir = tmp + "/" + fx.name;
+                health::fs::create_directories(dir);
+                for (const auto& [name, content] : fx.files) std::ofstream(dir + "/" + name) << content;
+                const std::string cmd = "SDD_FACTS_FILE=" + facts_dir + "/" + fx.facts + " SDD_SITUATION=Default "
+                                        "SDD_FACT_repo_root=" + dir + " SDD_FACT_roots=. SDD_FACT_exclude= "
+                                        "SDD_FACT_name_pattern=. SDD_FACT_extensions=''" + fx.extensions + "'' " +
+                                        fx.card + " " + fx.name;
+                const auto values = parse(run(cmd));
+                for (const auto& e : fx.expected) {
+                    auto it = values.find(e.key);
+                    const size_t got = it == values.end() ? 0 : std::stoul(it->second);
+                    planted += e.planted;
+                    detected += std::min(got, e.planted);
+                    false_positives += got > e.planted ? got - e.planted : 0;
+                    if (got != e.planted)
+                        r.finding(fx.name + ": " + e.key + " = " + (it == values.end() ? "missing" : it->second) +
+                                  ", planted " + std::to_string(e.planted));
+                }
+            }
+        } catch (...) {
+            health::fs::remove_all(tmp);
+            throw;
+        }
+        health::fs::remove_all(tmp);
+        r.count("planted_findings", planted);
+        r.count("detected_findings", detected);
+        r.count("false_positives", false_positives);
+        r.value("detection_score", planted ? 100.0 * detected / planted : 0.0);
+    });
+}
+');
+
+INSERT INTO kb_test_artifacts
+  (template, artifact, method, sort_order, name, location, purpose, format, conventions, skeleton)
+VALUES
+  ('testing',
+   'sdd-health-selftest-facts',
+   'sdd',
+   31,
+   'Facts for measure_health_card_detection',
+   'tests/sorrel/sdd/facts/health_selftest.facts',
+   'Scan roots, patterns, scoring parameters and thresholds of measure_health_card_detection.',
+   'Situation: Default block of ''Is key = value'' lines; # comment lines.',
+   'Project-owned once written (never replaced by --update). Paths are relative to repo_root, which is relative to tests/sorrel/sdd. make baseline records the measured score as baseline_<key>.',
+   '# Facts for card measure_health_card_detection (cards/HealthSelfTestCard.cpp):
+# the health cards must find every finding planted in its fixtures and nothing
+# in the clean fixtures. It reads the other cards'' facts from facts_dir.
+Situation: Default
+Is facts_dir = facts
+Is min_score = 100
+Is max_false_positives = 0
+# Not a health score of the codebase: it does not count towards overall health.
+Is weight = 0
+');
+
+INSERT INTO kb_sdd_facts
+  (template, fact, sort_order, meaning, probe, source)
+VALUES
+  ('testing',
+   'platform',
+   1,
+   'Operating system kernel name, lower case (linux, darwin).',
+   'uname -s',
+   'detect_facts.sh (artifact sdd-detect-facts)');
+
+INSERT INTO kb_sdd_facts
+  (template, fact, sort_order, meaning, probe, source)
+VALUES
+  ('testing',
+   'arch',
+   2,
+   'Machine architecture (x86_64, aarch64).',
+   'uname -m',
+   'detect_facts.sh (artifact sdd-detect-facts)');
+
+INSERT INTO kb_sdd_facts
+  (template, fact, sort_order, meaning, probe, source)
+VALUES
+  ('testing',
+   'python3_available',
+   3,
+   'python3 is on PATH.',
+   'command -v python3',
+   'detect_facts.sh (artifact sdd-detect-facts)');
+
+INSERT INTO kb_sdd_facts
+  (template, fact, sort_order, meaning, probe, source)
+VALUES
+  ('testing',
+   'gpp_available',
+   4,
+   'g++ is on PATH (C++ cards and builds).',
+   'command -v g++',
+   'detect_facts.sh (artifact sdd-detect-facts)');
+
+INSERT INTO kb_sdd_facts
+  (template, fact, sort_order, meaning, probe, source)
+VALUES
+  ('testing',
+   'make_available',
+   5,
+   'make is on PATH.',
+   'command -v make',
+   'detect_facts.sh (artifact sdd-detect-facts)');
+
+INSERT INTO kb_sdd_facts
+  (template, fact, sort_order, meaning, probe, source)
+VALUES
+  ('testing',
+   'git_available',
+   6,
+   'git is on PATH.',
+   'command -v git',
+   'detect_facts.sh (artifact sdd-detect-facts)');
+
+INSERT INTO kb_sdd_facts
+  (template, fact, sort_order, meaning, probe, source)
+VALUES
+  ('testing',
+   'node_available',
+   7,
+   'node is on PATH.',
+   'command -v node',
+   'detect_facts.sh (artifact sdd-detect-facts)');
+
+INSERT INTO kb_sdd_facts
+  (template, fact, sort_order, meaning, probe, source)
+VALUES
+  ('testing',
+   'docker_available',
+   8,
+   'docker is on PATH and its daemon answers.',
+   'docker info',
+   'detect_facts.sh (artifact sdd-detect-facts)');
+
+INSERT INTO kb_sdd_facts
+  (template, fact, sort_order, meaning, probe, source)
+VALUES
+  ('testing',
+   'curl_available',
+   9,
+   'curl is on PATH.',
+   'command -v curl',
+   'detect_facts.sh (artifact sdd-detect-facts)');
+
+INSERT INTO kb_sdd_facts
+  (template, fact, sort_order, meaning, probe, source)
+VALUES
+  ('testing',
+   'network_available',
+   10,
+   'An HTTPS URL is reachable; probed only when SDD_NETWORK_PROBE_URL is set.',
+   'curl -sfI $SDD_NETWORK_PROBE_URL',
+   'detect_facts.sh (artifact sdd-detect-facts)');
+
+INSERT INTO kb_sdd_facts
+  (template, fact, sort_order, meaning, probe, source)
+VALUES
+  ('testing',
+   'repo_root',
+   11,
+   'Repository root, relative to tests/sorrel/sdd (default ../../..).',
+   '',
+   'health card facts files (facts/<card>.facts)');
+
+INSERT INTO kb_sdd_facts
+  (template, fact, sort_order, meaning, probe, source)
+VALUES
+  ('testing',
+   'roots',
+   12,
+   'Directories or files to scan, relative to repo_root, space separated. A missing root fails the card.',
+   '',
+   'health card facts files (facts/<card>.facts)');
+
+INSERT INTO kb_sdd_facts
+  (template, fact, sort_order, meaning, probe, source)
+VALUES
+  ('testing',
+   'extensions',
+   13,
+   'File extensions to scan (with the dot); Makefile-like files by name.',
+   '',
+   'health card facts files (facts/<card>.facts)');
+
+INSERT INTO kb_sdd_facts
+  (template, fact, sort_order, meaning, probe, source)
+VALUES
+  ('testing',
+   'skip_dirs',
+   14,
+   'Directory names never entered (.git, node_modules, build, ...).',
+   '',
+   'health card facts files (facts/<card>.facts)');
+
+INSERT INTO kb_sdd_facts
+  (template, fact, sort_order, meaning, probe, source)
+VALUES
+  ('testing',
+   'exclude',
+   15,
+   'Path substrings of files to leave out (e.g. tests/sorrel/sdd/).',
+   '',
+   'health card facts files (facts/<card>.facts)');
+
+INSERT INTO kb_sdd_facts
+  (template, fact, sort_order, meaning, probe, source)
+VALUES
+  ('testing',
+   'name_pattern',
+   16,
+   'ECMAScript regex the file name must match (test files for the assertion card).',
+   '',
+   'health card facts files (facts/<card>.facts)');
+
+INSERT INTO kb_sdd_facts
+  (template, fact, sort_order, meaning, probe, source)
+VALUES
+  ('testing',
+   'min_score',
+   17,
+   'Lowest acceptable score: @Results <key>_score >= min_score.',
+   '',
+   'health card facts files (facts/<card>.facts)');
+
+INSERT INTO kb_sdd_facts
+  (template, fact, sort_order, meaning, probe, source)
+VALUES
+  ('testing',
+   'baseline_<key>',
+   18,
+   'Score measured by `make baseline`; the health table shows the change against it.',
+   '',
+   'health card facts files (facts/<card>.facts)');
+
+INSERT INTO kb_sdd_facts
+  (template, fact, sort_order, meaning, probe, source)
+VALUES
+  ('testing',
+   'full_score_density',
+   19,
+   'Findings per 1000 lines of code still scoring 100 (density-scored cards).',
+   '',
+   'health card facts files (facts/<card>.facts)');
+
+INSERT INTO kb_sdd_facts
+  (template, fact, sort_order, meaning, probe, source)
+VALUES
+  ('testing',
+   'zero_score_density',
+   20,
+   'Findings per 1000 lines of code scoring 0 (density-scored cards).',
+   '',
+   'health card facts files (facts/<card>.facts)');
+
+INSERT INTO kb_sdd_facts
+  (template, fact, sort_order, meaning, probe, source)
+VALUES
+  ('testing',
+   'weight',
+   21,
+   'Weight of the card''s scores in the overall health (default 1; 0 leaves them out).',
+   '',
+   'health card facts files (facts/<card>.facts)');
+
+INSERT INTO kb_sdd_facts
+  (template, fact, sort_order, meaning, probe, source)
+VALUES
+  ('testing',
+   'max_details',
+   22,
+   'How many findings the card lists (default 10).',
+   '',
+   'health card facts files (facts/<card>.facts)');
+
+INSERT INTO kb_entries
+  (template, template_key, kind, title, body, scope, tags, priority, status, author, source_task, superseded_by, version, created_at, updated_at)
+VALUES
+  ('testing',
+   'sdd-empirical-health',
+   'rule',
+   'SDD cards measure and score the codebase; facts hold the thresholds',
+   'An SDD card is a C++ program that measures a property of the codebase (placeholders, hard-coded values, source length, assertion strength, error handling, ...), prints the measured values and a 0-100 <key>_score, and lists the worst findings. It does not decide pass or fail: its @Results compare the values with thresholds in its facts file (facts/<card>.facts), e.g. `@Results placeholder_score >= min_score`. card_runner reports every score and the weighted overall health.',
+   'global',
+   ',testing,sdd,',
+   9,
+   'active',
+   'template:testing',
+   '',
+   '',
+   1,
+   '2026-12-11T00:00:00Z',
+   '2026-12-11T00:00:00Z');
+
+INSERT INTO kb_entries
+  (template, template_key, kind, title, body, scope, tags, priority, status, author, source_task, superseded_by, version, created_at, updated_at)
+VALUES
+  ('testing',
+   'sdd-facts-per-card',
+   'rule',
+   'Give every SDD card its own facts file',
+   'Declare it with `// @Facts <name>.facts`. It holds the card''s scan roots, patterns, scoring parameters and thresholds as `Is key = value` lines, so a project tunes a card by editing text, never the card. Environment facts (tools, platform) are generated separately by detect_facts.sh into facts/detected.facts and only select which cards run (@Is, @Needs).',
+   'global',
+   ',testing,sdd,',
+   8,
+   'active',
+   'template:testing',
+   '',
+   '',
+   1,
+   '2026-12-11T00:00:00Z',
+   '2026-12-11T00:00:00Z');
+
+INSERT INTO kb_entries
+  (template, template_key, kind, title, body, scope, tags, priority, status, author, source_task, superseded_by, version, created_at, updated_at)
+VALUES
+  ('testing',
+   'sdd-baseline-ratchet',
+   'guideline',
+   'Record a baseline and raise thresholds as health improves',
+   'Run `make baseline` once the suite is set up: the measured scores are written to the facts files as baseline_<key> and every later run shows the change. Set min_score a little below the baseline so new problems fail the run, and raise it whenever the code improves; never lower it to make a run pass.',
+   'global',
+   ',testing,sdd,',
+   7,
+   'active',
+   'template:testing',
+   '',
+   '',
+   1,
+   '2026-12-11T00:00:00Z',
+   '2026-12-11T00:00:00Z');
+
+INSERT INTO kb_entries
+  (template, template_key, kind, title, body, scope, tags, priority, status, author, source_task, superseded_by, version, created_at, updated_at)
+VALUES
+  ('testing',
+   'sdd-self-test-cards',
+   'rule',
+   'Prove every measuring card can detect what it measures',
+   'A card that never finds anything looks the same as a healthy codebase. Keep a self-test card (measure_health_card_detection) that plants a known number of findings in temporary fixtures, runs the cards on them and requires detection_score = 100 and no false positives on clean fixtures. Add fixtures when you add a pattern.',
+   'global',
+   ',testing,sdd,',
+   8,
+   'active',
+   'template:testing',
+   '',
+   '',
+   1,
+   '2026-12-11T00:00:00Z',
+   '2026-12-11T00:00:00Z');
+
+INSERT INTO kb_entries
+  (template, template_key, kind, title, body, scope, tags, priority, status, author, source_task, superseded_by, version, created_at, updated_at)
+VALUES
+  ('testing',
+   'sdd-generate-facts',
+   'rule',
+   'Generate environment facts instead of writing them',
+   'detect_facts.sh (run by `make run`) probes the environment. Hand-written environment facts drift: in quanta_tissu they said the web backend was running when it was not, so cards ran against nothing.',
+   'global',
+   ',testing,sdd,',
+   7,
+   'active',
+   'template:testing',
+   '',
+   '',
+   1,
+   '2026-12-11T00:00:00Z',
+   '2026-12-11T00:00:00Z');
+
+INSERT INTO kb_entries
+  (template, template_key, kind, title, body, scope, tags, priority, status, author, source_task, superseded_by, version, created_at, updated_at)
+VALUES
+  ('testing',
+   'sdd-start-from-kb',
+   'instruction',
+   'Start an SDD suite from the knowledge base artifacts',
+   'Run `python3 -m quanta_synapse.knowledge_base sdd-init <repo>`: it writes sdd_restrictions.md, the checkins and checkouts, card_runner, the Makefile, detect_facts.sh, .gitignore, the health cards with sdd_health.h and one facts file per card. Adjust roots and thresholds in the facts files, run `make -C tests/sorrel/sdd baseline`, then add project cards for project requirements.',
+   'global',
+   ',testing,sdd,knowledge-base,',
+   7,
+   'active',
+   'template:testing',
+   '',
+   '',
+   1,
+   '2026-12-11T00:00:00Z',
+   '2026-12-11T00:00:00Z');
+
+INSERT INTO kb_entries
+  (template, template_key, kind, title, body, scope, tags, priority, status, author, source_task, superseded_by, version, created_at, updated_at)
+VALUES
+  ('testing',
+   'sdd-cards-cpp-only',
+   'rule',
+   'Write SDD cards in C++',
+   'Cards and the runner are C++17 with the standard library and POSIX only, so the suite builds anywhere g++ and make exist. A card may call scripts or tools (a project''s own checker, a generator''s --check) and count what they report.',
+   'global',
+   ',testing,sdd,',
+   6,
+   'active',
+   'template:testing',
+   '',
+   '',
+   1,
+   '2026-12-11T00:00:00Z',
+   '2026-12-11T00:00:00Z');
+
+INSERT INTO kb_entries
+  (template, template_key, kind, title, body, scope, tags, priority, status, author, source_task, superseded_by, version, created_at, updated_at)
+VALUES
+  ('testing',
+   'sdd-local-probes',
+   'guideline',
+   'Put project-specific environment probes in detect_facts.local.sh',
+   'detect_facts.sh holds the standard environment facts (kb_sdd_facts) and sources detect_facts.local.sh, so the shared script can be updated from the knowledge base without losing a project''s probes.',
+   'global',
+   ',testing,sdd,',
+   5,
+   'active',
+   'template:testing',
+   '',
+   '',
+   1,
+   '2026-12-11T00:00:00Z',
+   '2026-12-11T00:00:00Z');
+
+INSERT INTO kb_entries
+  (template, template_key, kind, title, body, scope, tags, priority, status, author, source_task, superseded_by, version, created_at, updated_at)
+VALUES
+  ('testing',
+   'sdd-record-results',
+   'instruction',
+   'Record SDD runs and health in the knowledge base',
+   'After `make run`, store the results with `sdd-record --project <p> --results tests/sorrel/sdd/results.json`. `sdd-status` shows the latest overall health and scores of every project, and `sdd-status --project <p> --history` the trend.',
+   'global',
+   ',testing,sdd,knowledge-base,',
+   6,
+   'active',
+   'template:testing',
+   '',
+   '',
+   1,
+   '2026-12-11T00:00:00Z',
+   '2026-12-11T00:00:00Z');
+
+INSERT INTO kb_entries
+  (template, template_key, kind, title, body, scope, tags, priority, status, author, source_task, superseded_by, version, created_at, updated_at)
+VALUES
+  ('testing',
+   'sdd-behaviour-elsewhere',
+   'guideline',
+   'Keep behaviour tests out of the SDD suite',
+   'Pass/fail behaviour checks (a scenario works, a suite passes) belong to unit, integration or BDD tests (quanta_synapse: tests/scenarios/run_all.sh). The SDD suite measures structure and robustness and scores them.',
+   'global',
+   ',testing,sdd,',
+   5,
+   'active',
+   'template:testing',
+   '',
+   '',
+   1,
+   '2026-12-11T00:00:00Z',
+   '2026-12-11T00:00:00Z');
+
+INSERT INTO kb_entries
+  (template, template_key, kind, title, body, scope, tags, priority, status, author, source_task, superseded_by, version, created_at, updated_at)
+VALUES
+  ('testing',
+   'sdd-tune-facts-first',
+   'guideline',
+   'Fix a card''s misreport in its facts first, in the card only when it is general',
+   'When a health card reports something acceptable, decide which it is. A project convention (a documented development token, XML namespace URLs, HTTP status codes, a template directory) goes in the card''s facts file (allowed, allowed_numbers, exclude, assertion_helpers) with a comment saying why. A pattern that is wrong for every project (a #define of a CHECK macro counted as an assertion, `assert a == b and c is not None` counted as weak, a helper `def testing_counts()` counted as a test) is fixed in the card in the knowledge base artifact, with a clean fixture in the self-test card so it stays fixed.',
+   'global',
+   ',testing,sdd,',
+   6,
+   'active',
+   'template:testing',
+   '',
+   '',
+   1,
+   '2026-12-11T00:00:00Z',
+   '2026-12-11T00:00:00Z');
+
+INSERT INTO kb_entries
+  (template, template_key, kind, title, body, scope, tags, priority, status, author, source_task, superseded_by, version, created_at, updated_at)
+VALUES
+  ('testing',
+   'sdd-scope-scans',
+   'guideline',
+   'Scope each card''s scan to the code it judges',
+   'List the code directories as roots instead of the whole repository once the layout is known. Exclude the SDD suite and the sources of shared SDD tooling (they name the patterns they look for), vendored and generated code. Scan tests only for assertion strength; exclude them from the hard-coded values card, where fixtures legitimately hold literal values.',
+   'global',
+   ',testing,sdd,',
+   6,
+   'active',
+   'template:testing',
+   '',
+   '',
+   1,
+   '2026-12-11T00:00:00Z',
+   '2026-12-11T00:00:00Z');
+
+INSERT INTO kb_entries
+  (template, template_key, kind, title, body, scope, tags, priority, status, author, source_task, superseded_by, version, created_at, updated_at)
+VALUES
+  ('testing',
+   'sdd-density-small-codebases',
+   'guideline',
+   'Expect harsh density scores on small codebases',
+   'Density scores count findings per 1000 lines, so one magic number in a 15-line file scores 0. In a young or small repository, judge by the counts and the findings list, raise zero_score_density, or set min_score from the first baseline; tighten the facts as the code grows.',
+   'global',
+   ',testing,sdd,',
+   5,
+   'active',
+   'template:testing',
+   '',
+   '',
+   1,
+   '2026-12-11T00:00:00Z',
+   '2026-12-11T00:00:00Z');
+
+INSERT INTO kb_entries
+  (template, template_key, kind, title, body, scope, tags, priority, status, author, source_task, superseded_by, version, created_at, updated_at)
+VALUES
+  ('testing',
+   'sdd-scores-are-codebase-health',
+   'rule',
+   'Name only codebase properties *_score',
+   'card_runner averages every value ending in _score into the overall health. A check of the checkers (a self-test''s detection rate) or a pass/fail consistency count is not codebase health: name it *_rate, or give its card weight 0 in its facts file.',
+   'global',
+   ',testing,sdd,',
+   6,
+   'active',
+   'template:testing',
+   '',
+   '',
+   1,
+   '2026-12-11T00:00:00Z',
+   '2026-12-11T00:00:00Z');
+
+INSERT INTO kb_entries
+  (template, template_key, kind, title, body, scope, tags, priority, status, author, source_task, superseded_by, version, created_at, updated_at)
+VALUES
+  ('testing',
+   'sdd-explain-ignored-errors',
+   'guideline',
+   'Say why when a handler turns an error into a default',
+   '`except ValueError: return None` hides a failure unless the reader knows the caller treats None as ''unknown''. Put that reason in a comment on the handler; measure_error_handling counts handlers without one as silent. In quanta_synapse this was the only kind of finding the card reported.',
+   'global',
+   ',testing,sdd,error-handling,',
+   5,
+   'active',
+   'template:testing',
+   '',
+   '',
+   1,
+   '2026-12-11T00:00:00Z',
+   '2026-12-11T00:00:00Z');
+
+INSERT INTO kb_entries
+  (template, template_key, kind, title, body, scope, tags, priority, status, author, source_task, superseded_by, version, created_at, updated_at)
+VALUES
+  ('testing',
+   'sdd-conditions-and',
+   'guideline',
+   'Combine card preconditions with several @Is lines',
+   'All @Is and @Needs lines of a card must hold for it to run. Use @Is for environment state (python3_available == true) and @Needs for required tools.',
+   'global',
+   ',testing,sdd,',
+   4,
+   'active',
+   'template:testing',
+   '',
+   '',
+   1,
+   '2026-12-11T00:00:00Z',
+   '2026-12-11T00:00:00Z');
+
+-- END GENERATED SDD TOOLING
+
+
+-- -----------------------------------------------------------------------------
+-- 3. Suites (concrete test suites and how to run them)
+-- -----------------------------------------------------------------------------
+INSERT INTO kb_test_suites
+  (template, suite, project, method, sort_order, status, language, path, run_cmd, prerequisites, notes)
+VALUES
+  ('testing', 'tissu-bdd-core', 'quanta_tissu', 'bdd', 1, 'active', 'python',
+   'tests/features/*.feature, tests/features/steps/',
+   'python tests/run_bdd_suite.py [--feature <name>.feature]',
+   'TissDB built (tissdb/build/tissdb); Python packages from requirements.txt. The runner starts TissDB on port 9876 if nothing is listening.',
+   '34 feature files covering TissQL queries, dates and timestamps, RDF/SPARQL, security, the tokenizer and language model, TissLang and Tissu Sinew.');
+
+INSERT INTO kb_test_suites
+  (template, suite, project, method, sort_order, status, language, path, run_cmd, prerequisites, notes)
+VALUES
+  ('testing', 'tissu-bdd-model', 'quanta_tissu', 'bdd', 2, 'active', 'python',
+   'tests/model/bdd/',
+   'python tests/model/bdd/run_model_bdd_suite.py',
+   'Model code and tokenizer files in the repository.',
+   'Uses its own copy of the BDD runner.');
+
+INSERT INTO kb_test_suites
+  (template, suite, project, method, sort_order, status, language, path, run_cmd, prerequisites, notes)
+VALUES
+  ('testing', 'tissu-bdd-web-platform', 'quanta_tissu', 'bdd', 3, 'not-wired', 'python',
+   'tests/web_platform/bdd/',
+   '(no runner registers web_api_steps)',
+   'Node.js and the web platform API.',
+   'The feature and step module exist, but no runner imports tests/web_platform/bdd/steps/web_api_steps.py, so these scenarios never run directly. Their behaviour is exercised by the SDD card bdd_state_persistence.');
+
+INSERT INTO kb_test_suites
+  (template, suite, project, method, sort_order, status, language, path, run_cmd, prerequisites, notes)
+VALUES
+  ('testing', 'tissu-bdd-cpp-db', 'quanta_tissu', 'bdd', 4, 'needs-attention', 'cpp',
+   'tests/db/test_bdd_crud.cpp',
+   'built into the TissDB test binary (make -C tissdb test)',
+   'A running TissDB.',
+   'Targets localhost:8080, but TissDB listens on 9876 by default.');
+
+INSERT INTO kb_test_suites
+  (template, suite, project, method, sort_order, status, language, path, run_cmd, prerequisites, notes)
+VALUES
+  ('testing', 'tissu-sdd-sorrel', 'quanta_tissu', 'sdd', 5, 'active', 'cpp',
+   'tests/sorrel/sdd/ (cards/, facts/, card_runner.cpp, sorrel_checkins.md, sorrel_checkouts.md)',
+   'cd tests/sorrel/sdd && ./card_runner [facts/<env>.facts]',
+   'Compile card_runner and every card first (no build script exists). Many cards need the web platform backend on port 8000 and Node.js.',
+   '13 cards in 5 source files. Restrictions are in sdd_restrictions.md at the repository root.');
+
+INSERT INTO kb_test_suites
+  (template, suite, project, method, sort_order, status, language, path, run_cmd, prerequisites, notes)
+VALUES
+  ('testing', 'tissu-sdd-static', 'quanta_tissu', 'sdd', 6, 'active', 'python',
+   'tests/web_platform/sdd_validation.py',
+   'python3 tests/web_platform/sdd_validation.py',
+   'Run from the repository root.',
+   'Checks the web platform JavaScript for empty catch blocks, TODO/FIXME and too many classes.');
+
+INSERT INTO kb_test_suites
+  (template, suite, project, method, sort_order, status, language, path, run_cmd, prerequisites, notes)
+VALUES
+  ('testing', 'tissu-db-unit', 'quanta_tissu', 'unit', 7, 'broken', 'cpp',
+   'tests/db/',
+   'make -C tissdb test',
+   'C++17 compiler.',
+   'Does not build at the moment (see tissdb/README.md, Testing): test_indexer.cpp, test_timestamp.cpp and test_tissdb_client.cpp do not link and test_tissu_client.cpp waits for a running server. The other test files run when those four are left out of tests/db/test_main.cpp.');
+
+INSERT INTO kb_test_suites
+  (template, suite, project, method, sort_order, status, language, path, run_cmd, prerequisites, notes)
+VALUES
+  ('testing', 'synapse-python', 'quanta_synapse', 'unit', 8, 'active', 'python',
+   'python/tests/ (test_unit.py, test_bdd.py with features/, test_knowledge_base.py)',
+   'cd python && python3 run_tests.py',
+   'Python 3.8+. No server needed (knowledge base integration tests run only with QS_KB_TEST_PORT).',
+   'Unit tests, BDD scenarios for the QuantaSynapse class and knowledge base unit tests in one run.');
+
+INSERT INTO kb_test_suites
+  (template, suite, project, method, sort_order, status, language, path, run_cmd, prerequisites, notes)
+VALUES
+  ('testing', 'synapse-cpp-kb', 'quanta_synapse', 'unit', 9, 'active', 'cpp',
+   'cpp/tests/test_knowledge_base.cpp',
+   'make -C cpp test',
+   'g++ with C++17.',
+   'Unit tests of the C++ knowledge base interface; integration tests run when QS_KB_TEST_PORT is set.');
+
+INSERT INTO kb_test_suites
+  (template, suite, project, method, sort_order, status, language, path, run_cmd, prerequisites, notes)
+VALUES
+  ('testing', 'synapse-kb-integration', 'quanta_synapse', 'integration', 10, 'active', 'bash',
+   'scripts/test_knowledge_base.sh',
+   'scripts/test_knowledge_base.sh',
+   'A built TissDB binary (.kb/bin/tissdb or ../quanta_tissu/tissdb/build/tissdb).',
+   'Throwaway server; Python and C++ suites; cross-language reads; restart persistence; knowledge base templates.');
+
+
+INSERT INTO kb_test_suites
+  (template, suite, project, method, sort_order, status, language, path, run_cmd, prerequisites, notes)
+VALUES
+  ('testing', 'synapse-sdd', 'quanta_synapse', 'sdd', 11, 'active', 'cpp',
+   'tests/sorrel/sdd/ (cards/*Card.cpp, facts/*.facts, support/, detect_facts.sh, card_runner.cpp, sorrel_checkins.md, sorrel_checkouts.md); sdd_restrictions.md',
+   'make -C tests/sorrel/sdd run',
+   'g++ and make; python3 for the project structure card.',
+   '7 measuring cards with one facts file each: placeholders, hard-coded values, source length, assertion strength, error handling (overall health), the health card self-test, and the project structure card (dependency rules, generated templates current and valid, shared tooling in sync). Results are scores checked against min_score; make baseline records baselines. Built from the SDD artifacts with sdd-init. Runtime scenarios moved to tests/scenarios/run_all.sh.');
+
+
+-- -----------------------------------------------------------------------------
+-- 4. Guidance (appears in knowledge base briefings)
+-- -----------------------------------------------------------------------------
+INSERT INTO kb_entries
+  (template, template_key, kind, title, body, scope, tags, priority, status, author, source_task, superseded_by, version, created_at, updated_at)
+VALUES
+  ('testing', 'bdd-undefined-steps', 'rule',
+   'Treat "No step definition found" as a failing BDD test',
+   'The quanta_tissu BDD runner prints "WARNING - No step definition found" for a step with no matching definition and counts the step as passed, so a scenario can pass without running. After running features, search the output for that warning and add the missing step definitions before reporting success.',
+   'quanta_tissu', ',testing,bdd,', 10, 'active', 'template:testing', '', '', 1, '2026-12-11T00:00:00Z', '2026-12-11T00:00:00Z');
+
+INSERT INTO kb_entries
+  (template, template_key, kind, title, body, scope, tags, priority, status, author, source_task, superseded_by, version, created_at, updated_at)
+VALUES
+  ('testing', 'sdd-compile-cards', 'rule',
+   'Compile every SDD card before running card_runner',
+   'card_runner only runs a card whose executable (the source name without .cpp) exists next to it; uncompiled cards are skipped without any message. Compile all cards (for src in cards/*.cpp; do g++ -std=c++17 "$src" -o "${src%.cpp}"; done) and confirm each expected card printed "Executing Card: <name>".',
+   'quanta_tissu', ',testing,sdd,', 10, 'active', 'template:testing', '', '', 1, '2026-12-11T00:00:00Z', '2026-12-11T00:00:00Z');
+
+INSERT INTO kb_entries
+  (template, template_key, kind, title, body, scope, tags, priority, status, author, source_task, superseded_by, version, created_at, updated_at)
+VALUES
+  ('testing', 'sdd-check-results', 'rule',
+   'Check SDD card output against @Results yourself',
+   'card_runner prints each card''s output but does not compare it with the card''s @Results decorator and always exits 0. Read the "key = value" lines it prints and confirm each matches the @Results of its card before marking a requirement verified.',
+   'quanta_tissu', ',testing,sdd,', 9, 'active', 'template:testing', '', '', 1, '2026-12-11T00:00:00Z', '2026-12-11T00:00:00Z');
+
+INSERT INTO kb_entries
+  (template, template_key, kind, title, body, scope, tags, priority, status, author, source_task, superseded_by, version, created_at, updated_at)
+VALUES
+  ('testing', 'verify-real-outputs', 'rule',
+   'Verify real outputs, not mocks of the system under test',
+   'Following quanta_tissu''s SDD validation restrictions: tests must check real outputs against expected empirical results. Mock only external APIs that cannot run in the test environment, keep the mock local to the test and say in the test what is mocked.',
+   'global', ',testing,', 9, 'active', 'template:testing', '', '', 1, '2026-12-11T00:00:00Z', '2026-12-11T00:00:00Z');
+
+INSERT INTO kb_entries
+  (template, template_key, kind, title, body, scope, tags, priority, status, author, source_task, superseded_by, version, created_at, updated_at)
+VALUES
+  ('testing', 'sdd-cards-cpp-decorators', 'rule',
+   'Write SDD cards in C++ with the four decorators',
+   'sdd_restrictions.md requires every verification card in tests/sorrel/sdd/ to be C++ (Node.js or Python may be called through system calls) and to declare its requirement with // @Card, // @Is, // @Needs and // @Results.',
+   'quanta_tissu', ',testing,sdd,', 9, 'active', 'template:testing', '', '', 1, '2026-12-11T00:00:00Z', '2026-12-11T00:00:00Z');
+
+INSERT INTO kb_entries
+  (template, template_key, kind, title, body, scope, tags, priority, status, author, source_task, superseded_by, version, created_at, updated_at)
+VALUES
+  ('testing', 'no-placeholders', 'rule',
+   'No TODO or FIXME in code under SDD; record deferred work in the checkins',
+   'Placeholder comments are prohibited by the SDD restrictions and flagged by tests/web_platform/sdd_validation.py. Put deferred work in the "Deferred Work" section of tests/sorrel/sdd/sorrel_checkins.md instead.',
+   'quanta_tissu', ',testing,sdd,', 8, 'active', 'template:testing', '', '', 1, '2026-12-11T00:00:00Z', '2026-12-11T00:00:00Z');
+
+INSERT INTO kb_entries
+  (template, template_key, kind, title, body, scope, tags, priority, status, author, source_task, superseded_by, version, created_at, updated_at)
+VALUES
+  ('testing', 'add-bdd-feature', 'instruction',
+   'Add a BDD feature to quanta_tissu',
+   '1. Create tests/features/<area>.feature (see artifact bdd-feature).
+2. Create tests/features/steps/test_<area>_steps.py with register_steps(runner) (see artifact bdd-step-module).
+3. Add the module to BOTH the import list and the module list passed to register_steps in tests/run_bdd_suite.py (and in tests/bdd_runner.py if you use it).
+4. Run python tests/run_bdd_suite.py --feature <area>.feature, then the full suite.
+5. Search the output for "No step definition found" and fix any hits.',
+   'quanta_tissu', ',testing,bdd,', 8, 'active', 'template:testing', '', '', 1, '2026-12-11T00:00:00Z', '2026-12-11T00:00:00Z');
+
+INSERT INTO kb_entries
+  (template, template_key, kind, title, body, scope, tags, priority, status, author, source_task, superseded_by, version, created_at, updated_at)
+VALUES
+  ('testing', 'add-sdd-card', 'instruction',
+   'Add an SDD verification card to quanta_tissu',
+   '1. Add the requirement to "Requirements" and a step to "Current Sip" in tests/sorrel/sdd/sorrel_checkins.md.
+2. Write tests/sorrel/sdd/cards/<Name>Card.cpp (or add a card to an existing *Class.cpp) with // @Card, // @Situation, // @Is, // @Needs, // @Results.
+3. If the card needs a new situation or fact, add it to the facts file.
+4. Compile the card to cards/<Name>Card (same name without .cpp).
+5. From tests/sorrel/sdd run ./card_runner and check the card ran and printed the expected results.
+6. Tick the sip step and add a dated milestone to sorrel_checkouts.md.',
+   'quanta_tissu', ',testing,sdd,', 8, 'active', 'template:testing', '', '', 1, '2026-12-11T00:00:00Z', '2026-12-11T00:00:00Z');
+
+INSERT INTO kb_entries
+  (template, template_key, kind, title, body, scope, tags, priority, status, author, source_task, superseded_by, version, created_at, updated_at)
+VALUES
+  ('testing', 'record-test-runs', 'instruction',
+   'Record which suites ran when recording a task',
+   'When recording a task, list every suite you ran in "commands" (exact command lines) and give the outcome per suite in "details". If any relevant suite was skipped or could not run, record the task as partial and say why. The suite catalog is in kb_test_suites (python3 -m quanta_synapse.knowledge_base sql "SELECT * FROM kb_test_suites WHERE project = ''<project>''").',
+   'global', ',testing,knowledge-base,', 7, 'active', 'template:testing', '', '', 1, '2026-12-11T00:00:00Z', '2026-12-11T00:00:00Z');
+
+INSERT INTO kb_entries
+  (template, template_key, kind, title, body, scope, tags, priority, status, author, source_task, superseded_by, version, created_at, updated_at)
+VALUES
+  ('testing', 'bdd-step-patterns', 'guideline',
+   'Anchor BDD step patterns and allow And',
+   'Write step patterns as ^(?:Given|And) ...$, ^(?:When|And) ...$ or ^Then ...$. The runner uses re.search, so an unanchored pattern also matches longer steps; when several patterns match, the longest pattern wins, which makes unanchored patterns fragile. Capture quoted values with "(.*)".',
+   'quanta_tissu', ',testing,bdd,', 6, 'active', 'template:testing', '', '', 1, '2026-12-11T00:00:00Z', '2026-12-11T00:00:00Z');
+
+INSERT INTO kb_entries
+  (template, template_key, kind, title, body, scope, tags, priority, status, author, source_task, superseded_by, version, created_at, updated_at)
+VALUES
+  ('testing', 'bdd-no-outlines', 'guideline',
+   'Do not use Scenario Outline in quanta_tissu features',
+   'The runner splits features on "Scenario:" and has no Examples support, so a Scenario Outline is merged into the scenario before it. Write separate scenarios, or one scenario with a table that the step iterates over.',
+   'quanta_tissu', ',testing,bdd,', 6, 'active', 'template:testing', '', '', 1, '2026-12-11T00:00:00Z', '2026-12-11T00:00:00Z');
+
+INSERT INTO kb_entries
+  (template, template_key, kind, title, body, scope, tags, priority, status, author, source_task, superseded_by, version, created_at, updated_at)
+VALUES
+  ('testing', 'bdd-context', 'guideline',
+   'Share BDD state through the context dict',
+   'Steps of one scenario share a dict passed as the first argument. A step''s docstring is available as context[''text''] and its table arrives as the last positional argument (raw "| a | b |" lines). Keep state in context, not in module globals, so scenarios stay independent.',
+   'quanta_tissu', ',testing,bdd,', 5, 'active', 'template:testing', '', '', 1, '2026-12-11T00:00:00Z', '2026-12-11T00:00:00Z');
+
+INSERT INTO kb_entries
+  (template, template_key, kind, title, body, scope, tags, priority, status, author, source_task, superseded_by, version, created_at, updated_at)
+VALUES
+  ('testing', 'sdd-one-is', 'guideline',
+   'Use a single @Is condition per SDD card',
+   'card_runner keeps one value per decorator name, so a second // @Is line replaces the first and only the last is checked. @Needs is not evaluated. If a card needs several preconditions, define a situation in the facts file that represents them, or check them inside the card.',
+   'quanta_tissu', ',testing,sdd,', 6, 'active', 'template:testing', '', '', 1, '2026-12-11T00:00:00Z', '2026-12-11T00:00:00Z');
+
+INSERT INTO kb_entries
+  (template, template_key, kind, title, body, scope, tags, priority, status, author, source_task, superseded_by, version, created_at, updated_at)
+VALUES
+  ('testing', 'sdd-run-dir', 'guideline',
+   'Run SDD cards from tests/sorrel/sdd',
+   'Cards are started with the runner''s working directory and several use paths such as ../../../web_platform. Run card_runner from tests/sorrel/sdd so those paths resolve.',
+   'quanta_tissu', ',testing,sdd,', 5, 'active', 'template:testing', '', '', 1, '2026-12-11T00:00:00Z', '2026-12-11T00:00:00Z');
+
+INSERT INTO kb_entries
+  (template, template_key, kind, title, body, scope, tags, priority, status, author, source_task, superseded_by, version, created_at, updated_at)
+VALUES
+  ('testing', 'isolated-test-db', 'guideline',
+   'Give database tests their own server or database',
+   'Integration tests should start a throwaway TissDB (temporary --data-dir, free port) or at least use a dedicated database, and remove it afterwards. The quanta_tissu BDD runner reuses whatever listens on port 9876, so do not run it against a server holding real data such as the knowledge base.',
+   'global', ',testing,tissdb,integration,', 7, 'active', 'template:testing', '', '', 1, '2026-12-11T00:00:00Z', '2026-12-11T00:00:00Z');
+
+INSERT INTO kb_entries
+  (template, template_key, kind, title, body, scope, tags, priority, status, author, source_task, superseded_by, version, created_at, updated_at)
+VALUES
+  ('testing', 'test-persistence', 'guideline',
+   'Test persistence by restarting the server',
+   'Anything stored in TissDB should be checked again after stopping the server with SIGTERM and starting it on the same data directory. TissDB restores state by replaying its write-ahead log, and some operations (writes to missing collections, index creation) only fail at that point.',
+   'global', ',testing,tissdb,integration,', 6, 'active', 'template:testing', '', '', 1, '2026-12-11T00:00:00Z', '2026-12-11T00:00:00Z');
+
+INSERT INTO kb_entries
+  (template, template_key, kind, title, body, scope, tags, priority, status, author, source_task, superseded_by, version, created_at, updated_at)
+VALUES
+  ('testing', 'sorrel-checkins-location', 'guideline',
+   'Update the checkins next to the cards',
+   'quanta_tissu has two diverged copies of sorrel_checkins.md and sorrel_checkouts.md (tests/sdd/ and tests/sorrel/sdd/). The cards and runner live in tests/sorrel/sdd/; keep that copy current.',
+   'quanta_tissu', ',testing,sdd,', 4, 'active', 'template:testing', '', '', 1, '2026-12-11T00:00:00Z', '2026-12-11T00:00:00Z');
+
+INSERT INTO kb_entries
+  (template, template_key, kind, title, body, scope, tags, priority, status, author, source_task, superseded_by, version, created_at, updated_at)
+VALUES
+  ('testing', 'bdd-strict-mode', 'suggestion',
+   'Make the BDD runner fail on undefined steps',
+   'A --strict option in tests/run_bdd_suite.py that counts "No step definition found" as a failure would stop scenarios from passing without running.',
+   'quanta_tissu', ',testing,bdd,', 4, 'active', 'template:testing', '', '', 1, '2026-12-11T00:00:00Z', '2026-12-11T00:00:00Z');
+
+INSERT INTO kb_entries
+  (template, template_key, kind, title, body, scope, tags, priority, status, author, source_task, superseded_by, version, created_at, updated_at)
+VALUES
+  ('testing', 'sdd-runner-enforce', 'suggestion',
+   'Make card_runner enforce @Results and report skipped cards',
+   'card_runner could compare each card''s "key = value" output with its @Results, exit non-zero on a mismatch or a non-zero card exit code, and list cards that were skipped because they were not compiled or their situation did not match.',
+   'quanta_tissu', ',testing,sdd,', 4, 'active', 'template:testing', '', '', 1, '2026-12-11T00:00:00Z', '2026-12-11T00:00:00Z');
+
+INSERT INTO kb_entries
+  (template, template_key, kind, title, body, scope, tags, priority, status, author, source_task, superseded_by, version, created_at, updated_at)
+VALUES
+  ('testing', 'sdd-build-target', 'suggestion',
+   'Add a build target for SDD cards',
+   'A Makefile in tests/sorrel/sdd/ that compiles card_runner and every card would remove the most common reason cards are silently skipped.',
+   'quanta_tissu', ',testing,sdd,', 3, 'active', 'template:testing', '', '', 1, '2026-12-11T00:00:00Z', '2026-12-11T00:00:00Z');
+
+INSERT INTO kb_entries
+  (template, template_key, kind, title, body, scope, tags, priority, status, author, source_task, superseded_by, version, created_at, updated_at)
+VALUES
+  ('testing', 'unify-bdd-runners', 'suggestion',
+   'Merge the three BDD runner copies',
+   'tests/run_bdd_suite.py, tests/bdd_runner.py and tests/model/bdd/run_model_bdd_suite.py have diverged. One runner with the step-module list in a single place would avoid fixes landing in only one copy.',
+   'quanta_tissu', ',testing,bdd,', 3, 'active', 'template:testing', '', '', 1, '2026-12-11T00:00:00Z', '2026-12-11T00:00:00Z');
+
+INSERT INTO kb_entries
+  (template, template_key, kind, title, body, scope, tags, priority, status, author, source_task, superseded_by, version, created_at, updated_at)
+VALUES
+  ('testing', 'wire-web-platform-bdd', 'suggestion',
+   'Register the web platform BDD steps or remove them',
+   'tests/web_platform/bdd/steps/web_api_steps.py is not imported by any runner, so tests/web_platform/bdd/features/web_api.feature never runs directly. Either register it in a runner or delete it in favour of the SDD card that covers the same behaviour.',
+   'quanta_tissu', ',testing,bdd,', 3, 'active', 'template:testing', '', '', 1, '2026-12-11T00:00:00Z', '2026-12-11T00:00:00Z');
+
+INSERT INTO kb_entries
+  (template, template_key, kind, title, body, scope, tags, priority, status, author, source_task, superseded_by, version, created_at, updated_at)
+VALUES
+  ('testing', 'fix-cpp-bdd-port', 'suggestion',
+   'Point the C++ CRUD BDD test at port 9876',
+   'tests/db/test_bdd_crud.cpp connects to localhost:8080, while TissDB listens on 9876 by default.',
+   'quanta_tissu', ',testing,bdd,tissdb,', 3, 'active', 'template:testing', '', '', 1, '2026-12-11T00:00:00Z', '2026-12-11T00:00:00Z');
