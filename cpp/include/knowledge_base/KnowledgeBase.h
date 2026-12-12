@@ -160,11 +160,14 @@ public:
     std::optional<Project> getProject(const std::string& name);
     std::vector<Project> listProjects();
 
+    static constexpr size_t kDefaultRecentTasks = 5;
+
     // Briefing for an agent about to work on a project.
     Briefing briefing(const std::string& project, const std::vector<std::string>& tags = {},
-                      size_t recentTasks = 5);
+                      size_t recentTasks = kDefaultRecentTasks);
     std::string formatBriefing(const std::string& project,
-                               const std::vector<std::string>& tags = {}, size_t recentTasks = 5);
+                               const std::vector<std::string>& tags = {},
+                               size_t recentTasks = kDefaultRecentTasks);
 
 private:
     TissDBClient client_;

@@ -9,6 +9,9 @@ Each requirement is measured by a card with a facts file (`make -C tests/sorrel/
 - Source files stay short (`measure_source_length`, `source_length_score >= 95`, longest file <= 2000 lines).
 - Tests assert specific values (`measure_assertion_strength`, `assertion_strength_score >= 95`).
 - Errors are never swallowed silently (`measure_error_handling`, `error_handling_score >= 95`).
+- Functions stay modular in size and parameter count (`measure_modularity`, `modularity_score >= 80`, `longest_function_lines <= 400`).
+- Complexity stays bounded and code blocks are not duplicated (`measure_maintainability`, `maintainability_score >= 84`).
+- Lines stay concise, nesting stays shallow and statements are not packed (`measure_legibility`, `legibility_score >= 90`).
 - Python uses only the standard library, C++ only standard and POSIX headers; generated templates are current and valid; the SDD tooling equals its knowledge base artifacts (`measure_project_structure`).
 - The health cards detect every planted finding (`measure_health_card_detection`, `detection_score >= 100`, no false positives).
 - Runtime behaviour: `tests/scenarios/run_all.sh` (persistence, CLI exit codes, ODF round trip, template edit protection, idempotent install).

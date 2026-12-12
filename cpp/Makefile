@@ -18,7 +18,9 @@ LIB   := $(BUILD)/libquanta_kb.a
 SRCS  := src/knowledge_base/Json.cpp src/knowledge_base/Schema.cpp \
          src/knowledge_base/TissDBClient.cpp src/knowledge_base/KnowledgeBase.cpp \
          src/knowledge_base/Connector.cpp src/knowledge_base/Review.cpp \
-         src/knowledge_base/ReviewHtml.cpp src/knowledge_base/ReviewApp.cpp src/QuantaSynapse.cpp
+         src/knowledge_base/ReviewConfig.cpp src/knowledge_base/ReviewEditor.cpp \
+         src/knowledge_base/ReviewApp.cpp src/knowledge_base/ReviewControls.cpp \
+         src/knowledge_base/ReviewViews.cpp src/QuantaSynapse.cpp
 LDLIBS += -pthread
 OBJS  := $(SRCS:%.cpp=$(BUILD)/%.o)
 DEPS  := $(OBJS:.o=.d) $(BUILD)/tools/kb_cli.d $(BUILD)/tools/kb_review.d $(BUILD)/tests/test_knowledge_base.d

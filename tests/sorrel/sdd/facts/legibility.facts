@@ -1,0 +1,21 @@
+# Facts for card measure_legibility (cards/LegibilityCard.cpp): over-long lines,
+# deep nesting inside functions and packed multi-statement lines.
+Situation: Default
+Is repo_root = ../../..
+Is roots = python/quanta_synapse cpp/src cpp/include cpp/tools quanta_synapse_app.cpp scripts knowledge_base/templates tests/sorrel/sdd/support tests/scenarios
+Is extensions = .py .c .cc .cpp .h .hpp .go .rs .java .kt .js .jsx .ts .tsx .rb .php .cs .swift .sh
+Is skip_dirs = .git .hg .svn node_modules vendor build dist target out __pycache__ .venv venv .tox .mypy_cache .pytest_cache coverage
+Is exclude = tests/sorrel/sdd/ knowledge_base/templates/testing/artifacts/sdd/ knowledge_base/templates/test_frameworks/
+Is max_line_length = 120
+Is max_nesting_depth = 4
+Is tab_width = 4
+Is indent_step = 4
+Is weight_long_lines = 1
+Is weight_deep_nesting = 2
+Is weight_packed_statements = 2
+Is full_score_density = 5
+Is zero_score_density = 80
+Is min_score = 90
+Is weight = 1
+Is max_details = 10
+Is baseline_legibility_score = 93.6

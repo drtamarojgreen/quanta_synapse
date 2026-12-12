@@ -76,11 +76,14 @@ std::string readFile(const std::string& path) {
     return ss.str();
 }
 
+constexpr size_t kHexRadix = 16;
+constexpr size_t kSddRunHexLen = 6;
+
 std::string randomHex(size_t n) {
     static thread_local std::mt19937_64 rng{std::random_device{}()};
     static const char* digits = "0123456789abcdef";
     std::string out;
-    for (size_t i = 0; i < n; ++i) out += digits[rng() % 16];
+    for (size_t i = 0; i < n; ++i) out += digits[rng() % kHexRadix];
     return out;
 }
 
@@ -104,12 +107,18 @@ KnowledgeBaseConnector::KnowledgeBaseConnector(KnowledgeBase& kb, QuantaSynapse&
 
 KnowledgeBaseConnector& KnowledgeBaseConnector::attach() {
     using C = KnowledgeBaseConnector;
-    synapse_.subscribe(topics::kTaskCompleted, [this](const Signal& s) { feed(topics::kTaskCompleted, s, &C::recordTask); });
-    synapse_.subscribe(topics::kSddRun, [this](const Signal& s) { feed(topics::kSddRun, s, &C::recordSddRun); });
-    synapse_.subscribe(topics::kEntryProposed, [this](const Signal& s) { feed(topics::kEntryProposed, s, &C::addEntry); });
-    synapse_.subscribe(topics::kBriefingRequest, [this](const Signal& s) { answer(topics::kBriefing, s, &C::briefing); });
-    synapse_.subscribe(topics::kEntriesRequest, [this](const Signal& s) { answer(topics::kEntries, s, &C::entries); });
-    synapse_.subscribe(topics::kTasksRequest, [this](const Signal& s) { answer(topics::kTasks, s, &C::tasks); });
+    synapse_.subscribe(topics::kTaskCompleted,
+                       [this](const Signal& s) { feed(topics::kTaskCompleted, s, &C::recordTask); });
+    synapse_.subscribe(topics::kSddRun,
+                       [this](const Signal& s) { feed(topics::kSddRun, s, &C::recordSddRun); });
+    synapse_.subscribe(topics::kEntryProposed,
+                       [this](const Signal& s) { feed(topics::kEntryProposed, s, &C::addEntry); });
+    synapse_.subscribe(topics::kBriefingRequest,
+                       [this](const Signal& s) { answer(topics::kBriefing, s, &C::briefing); });
+    synapse_.subscribe(topics::kEntriesRequest,
+                       [this](const Signal& s) { answer(topics::kEntries, s, &C::entries); });
+    synapse_.subscribe(topics::kTasksRequest,
+                       [this](const Signal& s) { answer(topics::kTasks, s, &C::tasks); });
     return *this;
 }
 
@@ -213,7 +222,9 @@ std::string KnowledgeBaseConnector::recordSddRun(const Json& m) {
     }
     const std::string runs = "kb_sdd_runs";
     auto collections = kb_.client().listCollections();
-    if (std::find(collections.begin(), collections.end(), runs) == collections.end()) kb_.client().createCollection(runs);
+    if (std::find(collections.begin(), collections.end(), runs) == collections.end()) {
+        kb_.client().createCollection(runs);
+    }
 
     // Same document as Python's sdd.record, so sdd-status shows C++ and Python runs alike.
     const std::string now = schema::utcNow();
@@ -238,12 +249,14 @@ std::string KnowledgeBaseConnector::recordSddRun(const Json& m) {
     for (const auto& c : results["cards"].asArray()) {
         const std::string status = c.getString("status");
         cards.push_back(c.getString("name") + ":" + status);
-        if (status != "passed" && status != "skipped") failures.push_back(c.getString("name") + ": " + c.getString("detail"));
+        if (status != "passed" && status != "skipped") {
+            failures.push_back(c.getString("name") + ": " + c.getString("detail"));
+        }
     }
     doc["cards"] = cards;
     doc["failures"] = failures;
     doc["commit"] = "";
-    const std::string id = "sdd-" + project + "-" + stamp + "-" + randomHex(6);
+    const std::string id = "sdd-" + project + "-" + stamp + "-" + randomHex(kSddRunHexLen);
     kb_.client().put(runs, id, doc);
     return id;
 }

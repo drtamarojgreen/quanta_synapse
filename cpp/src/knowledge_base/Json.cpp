@@ -92,6 +92,33 @@ std::vector<std::string> Json::getStringArray(const std::string& key) const {
 }
 
 // ------------------------------------------------------------------ serialize
+namespace {
+
+constexpr unsigned char kAsciiControlLimit = 0x20;
+constexpr size_t kEscapeBufferSize = 8;
+constexpr size_t kNumberBufferSize = 32;
+constexpr double kMaxExactIntDouble = 1e15;
+constexpr int kHexEscapeDigits = 4;
+constexpr unsigned kHexShiftBits = 4;
+constexpr uint32_t kUtf8OneByteMax = 0x80;
+constexpr uint32_t kUtf8TwoByteMax = 0x800;
+constexpr uint32_t kUtf8ThreeByteMax = 0x10000;
+constexpr uint32_t kUtf8TwoBytePrefix = 0xC0;
+constexpr uint32_t kUtf8ThreeBytePrefix = 0xE0;
+constexpr uint32_t kUtf8FourBytePrefix = 0xF0;
+constexpr uint32_t kUtf8ContPrefix = 0x80;
+constexpr uint32_t kUtf8ContMask = 0x3F;
+constexpr unsigned kUtf8Shift6 = 6;
+constexpr unsigned kUtf8Shift12 = 12;
+constexpr unsigned kUtf8Shift18 = 18;
+constexpr uint32_t kHighSurrogateMin = 0xD800;
+constexpr uint32_t kHighSurrogateMax = 0xDBFF;
+constexpr uint32_t kLowSurrogateMin = 0xDC00;
+constexpr uint32_t kLowSurrogateMax = 0xDFFF;
+constexpr unsigned kSurrogateShift = 10;
+
+}  // namespace
+
 std::string jsonQuote(const std::string& s) {
     std::string out;
     out.reserve(s.size() + 2);
@@ -106,8 +133,8 @@ std::string jsonQuote(const std::string& s) {
             case '\r': out += "\\r"; break;
             case '\t': out += "\\t"; break;
             default:
-                if (c < 0x20) {
-                    char buf[8];
+                if (c < kAsciiControlLimit) {
+                    char buf[kEscapeBufferSize];
                     std::snprintf(buf, sizeof(buf), "\\u%04x", c);
                     out += buf;
                 } else {
@@ -126,8 +153,8 @@ void Json::dumpTo(std::string& out) const {
         case Type::Number: {
             double d = std::get<double>(value_);
             if (!std::isfinite(d)) throw std::runtime_error("Cannot serialize NaN/Infinity to JSON");
-            char buf[32];
-            if (d == std::floor(d) && std::fabs(d) < 1e15) {
+            char buf[kNumberBufferSize];
+            if (d == std::floor(d) && std::fabs(d) < kMaxExactIntDouble) {
                 std::snprintf(buf, sizeof(buf), "%.0f", d);
             } else {
                 std::snprintf(buf, sizeof(buf), "%.17g", d);
@@ -240,8 +267,14 @@ private:
             ++pos_;
             obj[key] = parseValue(depth + 1);
             skipWs();
-            if (pos_ < s_.size() && s_[pos_] == ',') { ++pos_; continue; }
-            if (pos_ < s_.size() && s_[pos_] == '}') { ++pos_; break; }
+            if (pos_ < s_.size() && s_[pos_] == ',') {
+                ++pos_;
+                continue;
+            }
+            if (pos_ < s_.size() && s_[pos_] == '}') {
+                ++pos_;
+                break;
+            }
             fail("expected ',' or '}'");
         }
         return Json(std::move(obj));
@@ -258,8 +291,14 @@ private:
         while (true) {
             arr.push_back(parseValue(depth + 1));
             skipWs();
-            if (pos_ < s_.size() && s_[pos_] == ',') { ++pos_; continue; }
-            if (pos_ < s_.size() && s_[pos_] == ']') { ++pos_; break; }
+            if (pos_ < s_.size() && s_[pos_] == ',') {
+                ++pos_;
+                continue;
+            }
+            if (pos_ < s_.size() && s_[pos_] == ']') {
+                ++pos_;
+                break;
+            }
             fail("expected ',' or ']'");
         }
         return Json(std::move(arr));
@@ -287,11 +326,11 @@ private:
     }
 
     unsigned parseHex4() {
-        if (pos_ + 4 > s_.size()) fail("truncated \\u escape");
+        if (pos_ + kHexEscapeDigits > s_.size()) fail("truncated \\u escape");
         unsigned v = 0;
-        for (int i = 0; i < 4; ++i) {
+        for (int i = 0; i < kHexEscapeDigits; ++i) {
             char c = s_[pos_++];
-            v <<= 4;
+            v <<= kHexShiftBits;
             if (c >= '0' && c <= '9') v |= c - '0';
             else if (c >= 'a' && c <= 'f') v |= c - 'a' + 10;
             else if (c >= 'A' && c <= 'F') v |= c - 'A' + 10;
@@ -301,20 +340,20 @@ private:
     }
 
     static void appendUtf8(std::string& out, uint32_t cp) {
-        if (cp < 0x80) {
+        if (cp < kUtf8OneByteMax) {
             out += static_cast<char>(cp);
-        } else if (cp < 0x800) {
-            out += static_cast<char>(0xC0 | (cp >> 6));
-            out += static_cast<char>(0x80 | (cp & 0x3F));
-        } else if (cp < 0x10000) {
-            out += static_cast<char>(0xE0 | (cp >> 12));
-            out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-            out += static_cast<char>(0x80 | (cp & 0x3F));
+        } else if (cp < kUtf8TwoByteMax) {
+            out += static_cast<char>(kUtf8TwoBytePrefix | (cp >> kUtf8Shift6));
+            out += static_cast<char>(kUtf8ContPrefix | (cp & kUtf8ContMask));
+        } else if (cp < kUtf8ThreeByteMax) {
+            out += static_cast<char>(kUtf8ThreeBytePrefix | (cp >> kUtf8Shift12));
+            out += static_cast<char>(kUtf8ContPrefix | ((cp >> kUtf8Shift6) & kUtf8ContMask));
+            out += static_cast<char>(kUtf8ContPrefix | (cp & kUtf8ContMask));
         } else {
-            out += static_cast<char>(0xF0 | (cp >> 18));
-            out += static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
-            out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-            out += static_cast<char>(0x80 | (cp & 0x3F));
+            out += static_cast<char>(kUtf8FourBytePrefix | (cp >> kUtf8Shift18));
+            out += static_cast<char>(kUtf8ContPrefix | ((cp >> kUtf8Shift12) & kUtf8ContMask));
+            out += static_cast<char>(kUtf8ContPrefix | ((cp >> kUtf8Shift6) & kUtf8ContMask));
+            out += static_cast<char>(kUtf8ContPrefix | (cp & kUtf8ContMask));
         }
     }
 
@@ -325,7 +364,7 @@ private:
             if (pos_ >= s_.size()) fail("unterminated string");
             char c = s_[pos_++];
             if (c == '"') break;
-            if (static_cast<unsigned char>(c) < 0x20) fail("control character in string");
+            if (static_cast<unsigned char>(c) < kAsciiControlLimit) fail("control character in string");
             if (c != '\\') {
                 out += c;
                 continue;
@@ -343,12 +382,13 @@ private:
                 case 't': out += '\t'; break;
                 case 'u': {
                     uint32_t cp = parseHex4();
-                    if (cp >= 0xD800 && cp <= 0xDBFF) {
+                    if (cp >= kHighSurrogateMin && cp <= kHighSurrogateMax) {
                         if (!consume("\\u")) fail("unpaired surrogate");
                         uint32_t lo = parseHex4();
-                        if (lo < 0xDC00 || lo > 0xDFFF) fail("invalid low surrogate");
-                        cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
-                    } else if (cp >= 0xDC00 && cp <= 0xDFFF) {
+                        if (lo < kLowSurrogateMin || lo > kLowSurrogateMax) fail("invalid low surrogate");
+                        cp = kUtf8ThreeByteMax + ((cp - kHighSurrogateMin) << kSurrogateShift) +
+                             (lo - kLowSurrogateMin);
+                    } else if (cp >= kLowSurrogateMin && cp <= kLowSurrogateMax) {
                         fail("unpaired surrogate");
                     }
                     appendUtf8(out, cp);

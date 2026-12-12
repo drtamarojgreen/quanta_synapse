@@ -25,6 +25,14 @@ MIN_CALIBRATION_SAMPLES = 5
 CALIBRATION_CLAMP = (0.01, 10.0)
 SPLIT_WARNING_FACTOR = 2.5
 WORKDAY_MINUTES = 480
+MINUTES_PER_HOUR = 60
+P80_QUANTILE = 0.8
+PERT_LIKELY_WEIGHT = 4
+PERT_DIVISOR = 6
+POINT_LOW_FACTOR = 0.75
+POINT_HIGH_FACTOR = 1.5
+DEFAULT_TASK_VALUE = 5
+MIN_SCORE_HOURS = 0.25
 
 
 class BudgetError(Exception):
@@ -38,15 +46,15 @@ def parse_duration(text):
     if not m:
         raise BudgetError(f"Cannot read duration {text!r}; use e.g. 90, 90m, 1.5h or 2d")
     value, unit = float(m.group(1)), (m.group(2) or "m")[0]
-    return value * {"m": 1, "h": 60, "d": WORKDAY_MINUTES}[unit]
+    return value * {"m": 1, "h": MINUTES_PER_HOUR, "d": WORKDAY_MINUTES}[unit]
 
 
 def format_duration(minutes):
     minutes = int(round(minutes))
-    if minutes < 60:
+    if minutes < MINUTES_PER_HOUR:
         return f"{minutes}m"
     if minutes < WORKDAY_MINUTES * 2:
-        hours = minutes / 60
+        hours = minutes / MINUTES_PER_HOUR
         return f"{hours:.1f}h".replace(".0h", "h")
     return f"{minutes / WORKDAY_MINUTES:.1f}d".replace(".0d", "d")
 
@@ -66,7 +74,7 @@ def task_actual_minutes(task):
         return float(task["actual_minutes"])
     start, end = _parse_time(task.get("started_at")), _parse_time(task.get("completed_at"))
     if start and end and end > start:
-        return (end - start).total_seconds() / 60
+        return (end - start).total_seconds() / MINUTES_PER_HOUR
     return None
 
 
@@ -145,7 +153,7 @@ def calibration_report(kb, project=None, agent=None):
         ratios.sort()
         report.append({
             "size": size, "tasks": len(ratios), "median_ratio": round(statistics.median(ratios), 2),
-            "p80_ratio": round(ratios[min(len(ratios) - 1, int(0.8 * len(ratios)))], 2),
+            "p80_ratio": round(ratios[min(len(ratios) - 1, int(P80_QUANTILE * len(ratios)))], 2),
             "underestimated": round(sum(r > 1 for r in ratios) / len(ratios), 2),
         })
     return report
@@ -168,7 +176,7 @@ def estimate(kb, size=None, minutes=None, three_point=None, factors=(), project=
         o, m, p = (float(x) for x in three_point)
         if not 0 < o <= m <= p:
             raise BudgetError("Three-point estimate must satisfy 0 < optimistic <= likely <= pessimistic")
-        expected = (o + 4 * m + p) / 6          # PERT mean
+        expected = (o + PERT_LIKELY_WEIGHT * m + p) / PERT_DIVISOR  # PERT mean
         low, high = o, p
         method = "three-point (PERT)"
     elif size is not None:
@@ -183,7 +191,7 @@ def estimate(kb, size=None, minutes=None, three_point=None, factors=(), project=
         expected = float(minutes)
         if expected <= 0:
             raise BudgetError("Minutes must be positive")
-        low, high = expected * 0.75, expected * 1.5
+        low, high = expected * POINT_LOW_FACTOR, expected * POINT_HIGH_FACTOR
         method = "point estimate"
 
     known = load_factors(kb)
@@ -288,7 +296,7 @@ def _normalise(tasks, sizes):
             deps = [d for d in re.split(r"[,\s]+", deps) if d]
         deps = [str(int(d)) if isinstance(d, float) and d.is_integer() else str(d) for d in deps]
         out.append({"id": tid, "title": str(t.get("title") or tid),
-                    "value": _number(t.get("value"), 5, f"Task {tid}: value", 0, 10),
+                    "value": _number(t.get("value"), DEFAULT_TASK_VALUE, f"Task {tid}: value", 0, 10),
                     "urgency": _number(t.get("urgency"), 0, f"Task {tid}: urgency", 0, 10),
                     "minutes": minutes, "depends_on": deps})
     ids = {t["id"] for t in out}
@@ -314,7 +322,7 @@ def prioritize(tasks, budget_minutes=None, sizes=None):
     for t in items:
         t["unblocks"] = sum(t["id"] in other["depends_on"] for other in items)
         t["cost_of_delay"] = t["value"] + t["urgency"] + t["unblocks"]
-        t["score"] = t["cost_of_delay"] / max(t["minutes"] / 60, 0.25)
+        t["score"] = t["cost_of_delay"] / max(t["minutes"] / MINUTES_PER_HOUR, MIN_SCORE_HOURS)
 
     order, done = [], set()
     while len(order) < len(items):

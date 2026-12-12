@@ -1,27 +1,28 @@
-// kb_review: a standalone Linux application for reviewing the knowledge base.
+// kb_review: a standalone terminal application for reviewing, editing and
+// customizing the knowledge base.
 //
-//   kb_review [--project P] [--stale-days N]          interactive full-screen review (needs a terminal)
-//   kb_review report [--json] [--fail-on SEVERITY]    findings and overview as text or JSON
-//   kb_review html FILE                               self-contained HTML review page
-//   kb_review merge KEEP DUPLICATE...                 deprecate duplicates in favour of KEEP
-//   kb_review promote ID [--kind K] [--priority N]    raise an entry to guidance (default guideline)
-//   kb_review mark ID...                              record that entries were reviewed
+//   kb_review [--project P] [--stale-days N] [--config FILE]  interactive TUI
+//   kb_review report [--json] [--fail-on SEVERITY]            findings as text or JSON
+//   kb_review merge KEEP DUPLICATE...                         deprecate duplicates in favour of KEEP
+//   kb_review promote ID [--kind K] [--priority N]            raise an entry to guidance
+//   kb_review mark ID...                                      record that entries were reviewed
 //
 // Common options: --project P (review one project and global entries),
-// --stale-days N (default 90), --now ISO (review as of that time).
+// --stale-days N (default 90), --now ISO, --config FILE (JSON settings/macros).
 // --fail-on high|medium|low makes report exit 1 when a finding is at least
 // that severe (for CI). Connection: QS_KB_HOST, QS_KB_PORT, QS_KB_DB, QS_KB_TOKEN.
-// Interactive keys: press ? inside the application.
+// Interactive keys: press ? or M / F10 inside the application.
 //
-// C++17, standard library and POSIX only (termios and ANSI escape sequences).
+// C++17, standard library and POSIX only (termios, SGR mouse and ANSI escapes).
 
 #include "knowledge_base/Review.h"
 #include "knowledge_base/ReviewApp.h"
+#include "knowledge_base/ReviewConfig.h"
 
 #include <csignal>
 #include <cstdlib>
 #include <cstring>
-#include <fstream>
+#include <filesystem>
 #include <iostream>
 #include <map>
 #include <poll.h>
@@ -35,25 +36,36 @@ using namespace quanta::kb;
 
 namespace {
 
-constexpr int kDefaultWidth = 80, kDefaultHeight = 24;  // when the terminal size is unknown
-constexpr int kKeyWaitMs = 250;      // redraw after a resize even when no key arrives
-constexpr int kSequenceWaitMs = 30;  // the rest of an escape sequence arrives within this
+constexpr int kDefaultWidth = 80, kDefaultHeight = 24;
+constexpr int kKeyWaitMs = 250;
+constexpr int kSequenceWaitMs = 30;
 constexpr int kEsc = 27, kDel = 127, kCtrlH = 8;
+constexpr int kSgrMouseButtonMask = 3;
+constexpr int kSgrWheelFlag = 64;
+constexpr int kSgrWheelDown = 65;
 
 struct Options {
     std::string command = "interactive";
     std::vector<std::string> args;
-    std::string project, now, kind = "guideline", failOn;
+    std::string project, now, kind = "guideline", failOn, configPath;
     int staleDays = kDefaultStaleDays, priority = 0;
+    bool staleDaysSet = false;
     bool json = false;
+};
+
+struct InputEvent {
+    enum class Type { None, Key, Mouse };
+    Type type = Type::None;
+    int key = -1;
+    MouseEvent mouse;
 };
 
 int usage(const std::string& error = "") {
     if (!error.empty()) std::cerr << "kb_review: " << error << "\n";
-    std::cerr << "Usage: kb_review [report|html FILE|merge KEEP DUP...|promote ID|mark ID...] "
-                 "[--project P] [--stale-days N] [--now ISO] [--json] [--fail-on SEVERITY] "
-                 "[--kind K] [--priority N]\n"
-                 "Without a command, kb_review opens the interactive review (press ? for keys).\n";
+    std::cerr << "Usage: kb_review [report|merge KEEP DUP...|promote ID|mark ID...] "
+                 "[--project P] [--stale-days N] [--now ISO] [--config FILE] "
+                 "[--json] [--fail-on SEVERITY] [--kind K] [--priority N]\n"
+                 "Without a command, kb_review opens the interactive TUI (press M or ? for help).\n";
     return 2;
 }
 
@@ -67,8 +79,11 @@ Options parse(int argc, char** argv) {
             return argv[++i];
         };
         if (a == "--project") o.project = value();
-        else if (a == "--stale-days") o.staleDays = std::stoi(value());
-        else if (a == "--now") o.now = value();
+        else if (a == "--stale-days") {
+            o.staleDays = std::stoi(value());
+            o.staleDaysSet = true;
+        } else if (a == "--now") o.now = value();
+        else if (a == "--config") o.configPath = value();
         else if (a == "--kind") o.kind = value();
         else if (a == "--priority") o.priority = std::stoi(value());
         else if (a == "--fail-on") o.failOn = value();
@@ -90,12 +105,21 @@ Options parse(int argc, char** argv) {
 // ----------------------------------------------------------------- terminal
 termios g_saved;
 bool g_raw = false;
+bool g_mouse = false;
 volatile sig_atomic_t g_resized = 0;
+
+void writeStr(const char* s) { (void)!::write(STDOUT_FILENO, s, std::strlen(s)); }
+
+void setMouseReporting(bool enabled) {
+    if (enabled == g_mouse) return;
+    writeStr(enabled ? "\x1b[?1000h\x1b[?1006h" : "\x1b[?1006l\x1b[?1000l");
+    g_mouse = enabled;
+}
 
 void restoreTerminal() {
     if (!g_raw) return;
-    const char* leave = "\x1b[0m\x1b[?25h\x1b[?1049l";
-    (void)!::write(STDOUT_FILENO, leave, std::strlen(leave));
+    setMouseReporting(false);
+    writeStr("\x1b[0m\x1b[?25h\x1b[?1049l");
     tcsetattr(STDIN_FILENO, TCSAFLUSH, &g_saved);
     g_raw = false;
 }
@@ -108,7 +132,7 @@ void onSignal(int sig) {
 
 void onResize(int) { g_resized = 1; }
 
-void enterRawMode() {
+void enterRawMode(bool mouseEnabled) {
     tcgetattr(STDIN_FILENO, &g_saved);
     termios raw = g_saved;
     raw.c_lflag &= static_cast<tcflag_t>(~(ICANON | ECHO));
@@ -120,8 +144,8 @@ void enterRawMode() {
     std::atexit(restoreTerminal);
     for (int sig : {SIGINT, SIGTERM, SIGHUP, SIGQUIT}) std::signal(sig, onSignal);
     std::signal(SIGWINCH, onResize);
-    const char* enter = "\x1b[?1049h\x1b[?25l";
-    (void)!::write(STDOUT_FILENO, enter, std::strlen(enter));
+    writeStr("\x1b[?1049h\x1b[?25l");
+    setMouseReporting(mouseEnabled);
 }
 
 void terminalSize(int& w, int& h) {
@@ -142,59 +166,98 @@ int readByte(int timeoutMs) {
     return ::read(STDIN_FILENO, &c, 1) == 1 ? c : -1;
 }
 
-// Decodes one key, including escape sequences for arrows, paging and Shift-Tab.
-int readKey() {
-    int c = readByte(kKeyWaitMs);
-    if (c < 0) return -1;
-    if (c == '\r' || c == '\n') return keys::kEnter;
-    if (c == kDel || c == kCtrlH) return keys::kBackspace;
-    if (c == '\t') return keys::kTab;
-    if (c != kEsc) return c;
-    int c1 = readByte(kSequenceWaitMs);
-    if (c1 < 0) return keys::kEscape;
-    if (c1 != '[' && c1 != 'O') return keys::kEscape;
-    int c2 = readByte(kSequenceWaitMs);
-    switch (c2) {
-        case 'A': return keys::kUp;
-        case 'B': return keys::kDown;
-        case 'H': return keys::kHome;
-        case 'F': return keys::kEnd;
-        case 'Z': return keys::kBackTab;
-        default: break;
+InputEvent decodeSgrMouse() {
+    std::string seq;
+    int ch = -1;
+    while (seq.size() < 24) {
+        ch = readByte(kSequenceWaitMs);
+        if (ch < 0) return {};
+        if (ch == 'M' || ch == 'm') break;
+        seq += static_cast<char>(ch);
     }
-    if (c2 >= '0' && c2 <= '9') {
-        int c3 = readByte(kSequenceWaitMs);
-        if (c3 == '~') {
-            if (c2 == '5') return keys::kPageUp;
-            if (c2 == '6') return keys::kPageDown;
-            if (c2 == '1' || c2 == '7') return keys::kHome;
-            if (c2 == '4' || c2 == '8') return keys::kEnd;
-        }
+    if (ch != 'M' && ch != 'm') return {};
+    int cb = 0, cx = 1, cy = 1;
+    if (std::sscanf(seq.c_str(), "%d;%d;%d", &cb, &cx, &cy) != 3) return {};
+    InputEvent ev;
+    ev.type = InputEvent::Type::Mouse;
+    ev.mouse.col = std::max(0, cx - 1);
+    ev.mouse.row = std::max(0, cy - 1);
+    ev.mouse.pressed = (ch == 'M');
+    if (cb == kSgrWheelFlag) ev.mouse.button = MouseEvent::Button::WheelUp;
+    else if (cb == kSgrWheelDown) ev.mouse.button = MouseEvent::Button::WheelDown;
+    else {
+        const int btn = cb & kSgrMouseButtonMask;
+        ev.mouse.button = btn == 0 ? MouseEvent::Button::Left
+                          : btn == 1 ? MouseEvent::Button::Middle
+                                     : MouseEvent::Button::Right;
     }
+    return ev;
+}
+
+int decodeCsiNumeric(int firstDigit) {
+    std::string num(1, static_cast<char>(firstDigit));
+    int ch = -1;
+    while (num.size() < 4) {
+        ch = readByte(kSequenceWaitMs);
+        if (ch < 0 || ch == '~') break;
+        num += static_cast<char>(ch);
+    }
+    if (ch != '~') return keys::kEscape;
+    if (num == "1" || num == "7") return keys::kHome;
+    if (num == "3") return keys::kDelete;
+    if (num == "4" || num == "8") return keys::kEnd;
+    if (num == "5") return keys::kPageUp;
+    if (num == "6") return keys::kPageDown;
+    if (num == "12") return keys::kF2;
+    if (num == "13") return keys::kF3;
+    if (num == "14") return keys::kF4;
+    if (num == "21") return keys::kF10;
     return keys::kEscape;
 }
 
-const char* styleCode(ScreenLine::Style s) {
-    switch (s) {
-        case ScreenLine::Style::Title: return "\x1b[1;7m";
-        case ScreenLine::Style::Tab: return "\x1b[1m";
-        case ScreenLine::Style::Selected: return "\x1b[7m";
-        case ScreenLine::Style::Dim: return "\x1b[2m";
-        case ScreenLine::Style::High: return "\x1b[31m";
-        case ScreenLine::Style::Medium: return "\x1b[33m";
-        case ScreenLine::Style::Low: return "\x1b[32m";
-        case ScreenLine::Style::Status: return "\x1b[36m";
-        default: return "";
+InputEvent keyEvent(int k) {
+    InputEvent ev;
+    ev.type = InputEvent::Type::Key;
+    ev.key = k;
+    return ev;
+}
+
+InputEvent readInput() {
+    int c = readByte(kKeyWaitMs);
+    if (c < 0) return {};
+    if (c == '\r' || c == '\n') return keyEvent(keys::kEnter);
+    if (c == kDel || c == kCtrlH) return keyEvent(keys::kBackspace);
+    if (c == '\t') return keyEvent(keys::kTab);
+    if (c != kEsc) return keyEvent(c);
+    int c1 = readByte(kSequenceWaitMs);
+    if (c1 < 0 || (c1 != '[' && c1 != 'O')) return keyEvent(keys::kEscape);
+    int c2 = readByte(kSequenceWaitMs);
+    if (c1 == '[' && c2 == '<') return decodeSgrMouse();
+    switch (c2) {
+        case 'A': return keyEvent(keys::kUp);
+        case 'B': return keyEvent(keys::kDown);
+        case 'C': return keyEvent(keys::kRight);
+        case 'D': return keyEvent(keys::kLeft);
+        case 'H': return keyEvent(keys::kHome);
+        case 'F': return keyEvent(keys::kEnd);
+        case 'Z': return keyEvent(keys::kBackTab);
+        case 'Q': return keyEvent(keys::kF2);
+        case 'R': return keyEvent(keys::kF3);
+        case 'S': return keyEvent(keys::kF4);
+        default: break;
     }
+    if (c2 >= '0' && c2 <= '9') return keyEvent(decodeCsiNumeric(c2));
+    return keyEvent(keys::kEscape);
 }
 
 void draw(const ReviewApp& app) {
     int w, h;
     terminalSize(w, h);
     std::string frame = "\x1b[H";
+    const std::string& theme = app.config().theme;
     const auto lines = app.render(w, h);
     for (size_t i = 0; i < lines.size(); ++i) {
-        frame += styleCode(lines[i].style) + lines[i].text + "\x1b[0m";
+        frame += themeAnsiCode(theme, lines[i].style) + lines[i].text + "\x1b[0m";
         if (i + 1 < lines.size()) frame += "\r\n";
     }
     (void)!::write(STDOUT_FILENO, frame.data(), frame.size());
@@ -202,22 +265,38 @@ void draw(const ReviewApp& app) {
 
 int interactive(KnowledgeBase& kb, const Options& o) {
     if (!isatty(STDIN_FILENO) || !isatty(STDOUT_FILENO)) {
-        std::cerr << "kb_review: the interactive review needs a terminal; use 'kb_review report' or "
-                     "'kb_review html FILE' instead\n";
+        std::cerr << "kb_review: the interactive review needs a terminal; use 'kb_review report' instead\n";
         return 2;
     }
-    auto load = [&kb, o] { return review(kb, o.project, o.staleDays, o.now); };
-    ReviewApp app(&kb, load(), load);
-    enterRawMode();
+    const std::string cfgPath = o.configPath.empty() ? defaultConfigPath() : o.configPath;
+    ReviewConfig cfg;
+    if (std::filesystem::exists(cfgPath)) {
+        try {
+            cfg = loadReviewConfig(cfgPath);
+        } catch (const std::exception& e) {
+            std::cerr << "kb_review: warning: " << e.what() << " (using defaults)\n";
+        }
+    }
+    if (o.staleDaysSet) cfg.staleDays = o.staleDays;
+    int activeStaleDays = cfg.staleDays;
+    auto load = [&kb, o, &activeStaleDays] { return review(kb, o.project, activeStaleDays, o.now); };
+    ReviewApp app(&kb, load(), load, cfg, cfgPath);
+    enterRawMode(app.config().mouseEnabled);
     draw(app);
     while (true) {
-        int key = readKey();
+        InputEvent ev = readInput();
         if (g_resized) {
             g_resized = 0;
             draw(app);
         }
-        if (key < 0) continue;
-        if (!app.handleKey(key)) break;
+        if (ev.type == InputEvent::Type::None) continue;
+        activeStaleDays = app.config().staleDays;
+        int w, h;
+        terminalSize(w, h);
+        const bool keep = ev.type == InputEvent::Type::Mouse ? app.handleMouse(ev.mouse, w, h)
+                                                             : app.handleKey(ev.key);
+        if (!keep) break;
+        setMouseReporting(app.config().mouseEnabled);
         draw(app);
     }
     restoreTerminal();
@@ -238,19 +317,6 @@ int run(const Options& o) {
                 if (rank.at(f.severity) <= rank.at(o.failOn)) return 1;
             }
         }
-        return 0;
-    }
-    if (o.command == "html") {
-        if (o.args.size() != 1) return usage("html needs one output file");
-        std::ofstream out(o.args[0]);
-        if (!out) {
-            std::cerr << "kb_review: cannot write " << o.args[0] << "\n";
-            return 1;
-        }
-        ReviewReport r = review(kb, o.project, o.staleDays, o.now);
-        out << reviewHtml(r);
-        std::cout << "Wrote " << o.args[0] << " (" << r.findings.size() << " findings, " << r.entries.size()
-                  << " entries, " << r.tasks.size() << " tasks)\n";
         return 0;
     }
     if (o.command == "merge") {

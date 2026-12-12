@@ -55,13 +55,9 @@ while [[ $# -gt 0 ]]; do
 done
 [[ ${#LANGUAGES[@]} -gt 0 ]] || LANGUAGES=("${ALL_LANGUAGES[@]}")
 
-step() { printf '\n==> %s\n' "$*"; }
-fail() { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
-
-command -v python3 >/dev/null || fail "python3 is required"
-export QS_KB_HOME
-export PYTHONPATH="$REPO_DIR/python${PYTHONPATH:+:$PYTHONPATH}"
-KB=(python3 -m quanta_synapse.knowledge_base)
+# shellcheck disable=SC1091
+source "$REPO_DIR/scripts/kb_install_common.sh"
+kb_init_env
 
 SQL_FILES=("$TEMPLATE_DIR/test_framework_base.tissql")
 for lang in "${LANGUAGES[@]}"; do
@@ -75,11 +71,7 @@ step "Validating templates"
 python3 "$TEMPLATE_DIR/build.py" --check >/dev/null \
     || fail "generated templates are stale; run python3 $TEMPLATE_DIR/build.py"
 for f in "${SQL_FILES[@]}"; do
-    if ! out="$("${KB[@]}" load-sql "$f" --dry-run 2>&1)"; then
-        printf '%s\n' "$out" | grep -v '^\s*\[dry-run\]' >&2
-        fail "$(basename "$f") is invalid; nothing was changed"
-    fi
-    printf '    %s\n' "$(printf '%s\n' "$out" | grep 'statements valid')"
+    kb_validate_sql_file "$f"
 done
 if [[ $DRY_RUN -eq 1 ]]; then
     step "Dry run complete; nothing was changed"
@@ -87,26 +79,7 @@ if [[ $DRY_RUN -eq 1 ]]; then
 fi
 
 # --------------------------------------- knowledge base installed and running
-step "Checking the knowledge base"
-if [[ -f "$QS_KB_HOME/kb.env" ]]; then
-    # shellcheck disable=SC1091
-    source "$QS_KB_HOME/kb.env"
-fi
-if ! "${KB[@]}" status >/dev/null 2>&1; then
-    if [[ -f "$QS_KB_HOME/kb.env" && "${QS_KB_EXTERNAL:-0}" != "1" && -x "$QS_KB_HOME/bin/tissdb" ]]; then
-        echo "    TissDB is installed but not running; starting it"
-        "$REPO_DIR/scripts/kb_server.sh" start
-    elif [[ $BASE_INSTALL -eq 1 ]]; then
-        echo "    Knowledge base not installed; running install_knowledge_base.sh"
-        "$REPO_DIR/scripts/install_knowledge_base.sh" --home "$QS_KB_HOME" \
-            "${BASE_ARGS[@]+"${BASE_ARGS[@]}"}"
-        # shellcheck disable=SC1091
-        source "$QS_KB_HOME/kb.env"
-    else
-        fail "the knowledge base is not reachable (run scripts/install_knowledge_base.sh)"
-    fi
-fi
-"${KB[@]}" status
+kb_ensure_running
 
 # ------------------------------------------------------------------- load
 step "Loading templates"

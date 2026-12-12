@@ -260,6 +260,9 @@ Standard health cards (all configured by their facts file):
 | `measure_source_length` | `source_length.facts` | lines beyond `max_lines` in over-long files | share of lines that are not excess; `longest_file_lines <= hard_max_lines` |
 | `measure_assertion_strength` | `weak_assertions.facts` | tautologies, truthiness, existence and non-emptiness assertions; tests without assertions | share of strong assertions |
 | `measure_error_handling` | `error_handling.facts` | silent handlers (no comment explaining) and catch-all handlers | share of sound handlers |
+| `measure_modularity` | `modularity.facts` | function length beyond `max_function_lines` and parameter count beyond `max_parameters` | share of non-excess function lines; `longest_function_lines <= hard_max_function_lines` |
+| `measure_maintainability` | `maintainability.facts` | cyclomatic branching complexity beyond `max_complexity` and repeated normalized code blocks | weighted mean of complexity and non-duplication health |
+| `measure_legibility` | `legibility.facts` | over-long lines, deep nesting inside functions and packed multi-statement lines | weighted density between `full_score_density` and `zero_score_density` |
 | `measure_health_card_detection` | `health_selftest.facts` | runs the cards above on planted fixtures | detected / planted; weight 0 |
 
 * Any fact can be overridden for one run with `SDD_FACT_<key>=<value>`.
@@ -381,16 +384,16 @@ topics. Build with `make -C cpp` and link with
 
 ## Reviewing the knowledge base: kb_review
 
-`cpp/build/kb_review` is a standalone Linux application (C++17, standard
-library and POSIX only) for reviewing what the knowledge base holds:
+`cpp/build/kb_review` is a standalone terminal application (C++17, standard
+library and POSIX only) for reviewing, editing and customizing the knowledge
+base:
 
 ```bash
 make -C cpp
 source .kb/kb.env
-cpp/build/kb_review                          # interactive, full screen (press ? for keys)
+cpp/build/kb_review [--config FILE]          # interactive full-screen TUI (M for menu, ? for help)
 cpp/build/kb_review report [--project P]     # findings and overview as text (--json for JSON)
 cpp/build/kb_review report --fail-on high    # exit 1 when a high-severity finding exists (CI)
-cpp/build/kb_review html review.html         # self-contained page: findings, entries, tasks, health
 cpp/build/kb_review merge KEEP DUPLICATE...  # deprecate duplicates in favour of KEEP, keeping their tags
 cpp/build/kb_review promote ID [--kind guideline]
 cpp/build/kb_review mark ID...               # checked and still valid (reviewed_at; no new version)
@@ -404,14 +407,18 @@ running, entries scoped to unregistered projects, entries not updated or
 reviewed for `--stale-days` (90), untagged entries and tasks without
 estimates. Each finding names the commands that resolve it.
 
-The interactive application has four views (Findings, Entries, Tasks, Health
-with SDD trends and estimate calibration), a details pane (Enter), filtering
-(`/`) and a severity filter (`s`). It acts on the selected row: `m` merges a
-duplicate finding, `p` promotes a recurring lesson or entry, `r` marks
-entries reviewed, `d` deprecates an entry; each asks for confirmation and the
-review is then re-run. It restores the terminal on exit, Ctrl-C and resize.
-The HTML page embeds the review as data and inserts all knowledge base text
-as text, so content that looks like markup is shown, not run.
+The interactive TUI has four views (Findings, Entries, Tasks, Health with SDD
+per-card scores, trends and estimate calibration), a scrollable details pane
+(`Enter`, `{`/`}`, `[`/`]`), text filtering (`/`), severity filtering (`s`),
+SGR mouse support (click `[Menu]`, tabs, rows, buttons and wheel scrolling), a
+structured Main Menu (`M`, `F10` or right-click), full-scale editing (`a` new
+entry, `e` edit selected entry, `l` add lesson to task, `t` record new task),
+triage actions (`m` merge, `p` promote, `r` mark reviewed, `d` deprecate),
+macro recording, playback and management (`Q`/`F3`, `@`/`F4`, `x`), live
+customization and themes (`c`/`F2`: `default`, `solarized`, `high-contrast`,
+`monochrome`, split ratio, stale days, line numbers, mouse and confirmation
+toggles) and JSON configuration load/save (`L`/`W`/`S` or `--config FILE`). It
+restores the terminal and mouse state on exit, Ctrl-C and resize.
 
 ## Python interface
 

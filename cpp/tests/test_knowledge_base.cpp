@@ -12,6 +12,8 @@
 #include "knowledge_base/KnowledgeBase.h"
 #include "knowledge_base/Review.h"
 #include "knowledge_base/ReviewApp.h"
+#include "knowledge_base/ReviewConfig.h"
+#include "knowledge_base/ReviewEditor.h"
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -266,6 +268,108 @@ void unitTests() {
         app.handleKey('x');  // any key closes help
         CHECK(screen(30, 8).size() > 0 && app.render(10, 3).size() == 8);  // tiny terminals still render
         CHECK(!app.handleKey('q'));
+    });
+    runTest("review config themes, key names and JSON persistence", [] {
+        ReviewConfig cfg;
+        cfg.theme = "solarized";
+        cfg.staleDays = 45;
+        cfg.defaultTab = 2;
+        cfg.detailSplitPercent = 65;
+        cfg.showDetails = true;
+        cfg.showLineNumbers = true;
+        cfg.mouseEnabled = false;
+        cfg.confirmActions = false;
+        cfg.macros["sweep"] = {keys::kDown, keys::kEnter, 'r', 'y', keys::kF10};
+        CHECK(isValidTheme("solarized") && !isValidTheme("neon"));
+        CHECK(cycleTheme("default", 1) == "solarized" && cycleTheme("default", -1) == "monochrome");
+        CHECK(std::string(themeAnsiCode("solarized", ScreenLine::Style::Title)).find("\x1b[") == 0);
+        CHECK(nameToKey(keyToName(keys::kPageDown)) == keys::kPageDown && nameToKey("x") == 'x');
+        CHECK(formatMacroPreview(cfg.macros["sweep"]).find("<Down>") != std::string::npos);
+
+        const char* tmp = std::getenv("TMPDIR");
+        const std::string path = std::string(tmp && *tmp ? tmp : "/tmp") + "/qs_review_cfg_test.json";
+        saveReviewConfig(path, cfg);
+        ReviewConfig loaded = loadReviewConfig(path);
+        std::remove(path.c_str());
+        CHECK(loaded.theme == "solarized" && loaded.staleDays == 45 && loaded.defaultTab == 2);
+        CHECK(loaded.detailSplitPercent == 65 && loaded.showDetails && loaded.showLineNumbers);
+        CHECK(!loaded.mouseEnabled && !loaded.confirmActions);
+        CHECK(loaded.macros["sweep"] == cfg.macros["sweep"]);
+    });
+    runTest("review TUI main menu, mouse, macros, customization and editor", [] {
+        ReviewReport r;
+        r.generatedAt = "2026-12-11T00:00:00Z";
+        Entry e;
+        e.id = "e1";
+        e.kind = "guideline";
+        e.title = "Keep functions small";
+        e.body = "Split long routines.";
+        e.scope = "global";
+        e.priority = 6;
+        e.version = 1;
+        r.entries = {e};
+        SddSummary s;
+        s.project = "p";
+        s.outcome = "passed";
+        s.hasHealth = true;
+        s.health = 91.2;
+        s.history = {88.0, 91.2};
+        s.scores["modularity_score"] = 85.0;
+        s.scores["legibility_score"] = 94.0;
+        r.sdd = {s};
+
+        const char* tmp = std::getenv("TMPDIR");
+        const std::string cfgPath = std::string(tmp && *tmp ? tmp : "/tmp") + "/qs_tui_app_cfg.json";
+        ReviewApp app(nullptr, r, {}, ReviewConfig{}, cfgPath);
+
+        // Main menu via M and mouse click on [Menu]
+        app.handleKey('M');
+        CHECK(app.overlay() == ReviewApp::Overlay::MainMenu);
+        app.handleKey('4');  // shortcut inside main menu switches to Health tab
+        CHECK(app.overlay() == ReviewApp::Overlay::None && app.tab() == ReviewApp::Tab::Health);
+        app.handleKey(keys::kEnter);
+        std::string healthScreen;
+        for (const auto& l : app.render(100, 24)) healthScreen += l.text + "\n";
+        CHECK(healthScreen.find("modularity_score") != std::string::npos);
+
+        // Mouse click on tab bar switches to Entries; right-click toggles Main Menu
+        app.handleMouse({30, 1, MouseEvent::Button::Left, true}, 100, 24);
+        CHECK(app.tab() == ReviewApp::Tab::Entries);
+        app.handleMouse({5, 5, MouseEvent::Button::Right, true}, 100, 24);
+        CHECK(app.overlay() == ReviewApp::Overlay::MainMenu);
+        app.handleKey(keys::kEscape);
+
+        // Macro recording, playback, repeat and config save/load
+        app.startMacroRecording("hop");
+        CHECK(app.recordingMacro() && app.recordingName() == "hop");
+        app.handleKey(keys::kTab);
+        app.stopMacroRecording();
+        CHECK(!app.recordingMacro() && app.config().macros.count("hop") == 1);
+        app.handleKey('1');
+        app.playMacro("hop", 2);
+        CHECK(app.tab() == ReviewApp::Tab::Tasks);
+        CHECK(app.saveConfig(cfgPath));
+
+        // Live customization via Settings overlay
+        app.handleKey('c');
+        CHECK(app.overlay() == ReviewApp::Overlay::Settings);
+        app.handleKey(keys::kRight);  // theme: default -> solarized
+        CHECK(app.config().theme == "solarized");
+        app.handleKey(keys::kEscape);
+        CHECK(app.loadConfig(cfgPath));
+        CHECK(app.config().theme == "default" && app.config().macros.count("hop") == 1);
+        std::remove(cfgPath.c_str());
+
+        // Editor form validation, text cursor editing and cancel
+        ReviewEditor ed;
+        ed.openEditEntry(e);
+        CHECK(ed.active() && ed.fields()[1].value == "Keep functions small");
+        ed.handleKey('!');
+        CHECK(ed.fields()[1].value == "Keep functions small!");
+        ed.handleKey(keys::kBackspace);
+        CHECK(ed.fields()[1].value == "Keep functions small");
+        CHECK(ed.handleKey(keys::kCtrlS) == ReviewEditor::Action::Save);
+        CHECK(ed.handleKey(keys::kEscape) == ReviewEditor::Action::Cancel);
     });
     runTest("json lenient getters", [] {
         Json j = Json::parse(R"({"s":"x","n":3,"arr":["a",1,"b"]})");
@@ -551,9 +655,6 @@ void integrationTests() {
         CHECK(by["stale_entries"]->items == std::vector<std::string>{stale});
         CHECK(!by["recurring_lessons"]->promoteId.empty());
         CHECK(formatReview(r).find("[high  ] unlearned_failures") != std::string::npos);
-        std::string html = reviewHtml(r);
-        CHECK(html.find("</script><script>alert") == std::string::npos);  // embedded data cannot close the script
-        CHECK(html.find("<\\/script><script>alert") != std::string::npos);
         CHECK(reviewJson(r)["findings"].asArray().size() == r.findings.size());
 
         // Actions, also through the application's keys.

@@ -28,6 +28,13 @@ from datetime import datetime, timezone
 
 TIMERS = "kb_timers"
 KINDS = ("active", "waiting")
+SECONDS_PER_MINUTE = 60
+DEFAULT_CLOCK_ATTEMPTS = 3
+DEFAULT_CLOCK_TIMEOUT_S = 10
+CLOCK_ROUND_DIGITS = 3
+MINUTE_ROUND_DIGITS = 2
+REPORT_ROUND_DIGITS = 1
+RATIO_ROUND_DIGITS = 3
 
 
 class TimerError(Exception):
@@ -56,7 +63,7 @@ def reference_url(reference=None):
     return url
 
 
-def clock_offset(reference=None, attempts=3, timeout=10):
+def clock_offset(reference=None, attempts=DEFAULT_CLOCK_ATTEMPTS, timeout=DEFAULT_CLOCK_TIMEOUT_S):
     """Offset of the local clock from a reference server, in seconds.
 
     Uses the HTTP Date header (1-second resolution). The fastest of several
@@ -79,8 +86,9 @@ def clock_offset(reference=None, attempts=3, timeout=10):
         server = email.utils.parsedate_to_datetime(date_header).timestamp() + 0.5
         rtt = t1 - t0
         if best is None or rtt < best["rtt"]:
-            best = {"offset": round(server - (t0 + t1) / 2, 3), "error": round(rtt / 2 + 0.5, 3),
-                    "rtt": round(rtt, 3), "reference": url}
+            best = {"offset": round(server - (t0 + t1) / 2, CLOCK_ROUND_DIGITS),
+                    "error": round(rtt / 2 + 0.5, CLOCK_ROUND_DIGITS),
+                    "rtt": round(rtt, CLOCK_ROUND_DIGITS), "reference": url}
     return best
 
 
@@ -176,10 +184,10 @@ def timer_summary(doc, now=None):
             note = f"local clock lost {drift:.0f}s (±{error:.1f}s); added to elapsed and active time"
         else:
             note = f"local clock agreed with the reference (offset change {drift:+.2f}s, ±{error:.1f}s)"
-    return {"elapsed_minutes": round((elapsed + lost) / 60, 2),
-            "active_minutes": round((active + lost) / 60, 2),
-            "waiting_minutes": round(waiting / 60, 2),
-            "clock_lost_seconds": round(lost, 1), "clock_note": note,
+    return {"elapsed_minutes": round((elapsed + lost) / SECONDS_PER_MINUTE, MINUTE_ROUND_DIGITS),
+            "active_minutes": round((active + lost) / SECONDS_PER_MINUTE, MINUTE_ROUND_DIGITS),
+            "waiting_minutes": round(waiting / SECONDS_PER_MINUTE, MINUTE_ROUND_DIGITS),
+            "clock_lost_seconds": round(lost, REPORT_ROUND_DIGITS), "clock_note": note,
             "status": doc.get("status"), "started_at": doc["started_at"],
             "ended_at": doc.get("ended_at") or ""}
 
@@ -221,14 +229,15 @@ def time_report(kb, project=None, since=None, until=None):
             cur_e = max(cur_e, e)
     covered += _seconds(cur_s, cur_e)
     span = _seconds(start, end)
-    waiting = sum(float(t.get("waiting_minutes") or 0) for t in tasks) * 60
+    waiting = sum(float(t.get("waiting_minutes") or 0) for t in tasks) * SECONDS_PER_MINUTE
     unattributed = max(0.0, span - covered)
     return {"tasks": len(tasks), "start": start, "end": end,
-            "span_minutes": round(span / 60, 1), "task_minutes": round(covered / 60, 1),
-            "unattributed_minutes": round(unattributed / 60, 1),
-            "coverage": round(covered / span, 3) if span else 1.0,
-            "waiting_minutes": round(waiting / 60, 1),
-            "overhead_buffer": round(unattributed / covered, 3) if covered else 0.0}
+            "span_minutes": round(span / SECONDS_PER_MINUTE, REPORT_ROUND_DIGITS),
+            "task_minutes": round(covered / SECONDS_PER_MINUTE, REPORT_ROUND_DIGITS),
+            "unattributed_minutes": round(unattributed / SECONDS_PER_MINUTE, REPORT_ROUND_DIGITS),
+            "coverage": round(covered / span, RATIO_ROUND_DIGITS) if span else 1.0,
+            "waiting_minutes": round(waiting / SECONDS_PER_MINUTE, REPORT_ROUND_DIGITS),
+            "overhead_buffer": round(unattributed / covered, RATIO_ROUND_DIGITS) if covered else 0.0}
 
 
 __all__ = ["TIMERS", "TimerError", "clock_offset", "timer_start", "timer_switch", "timer_stop",

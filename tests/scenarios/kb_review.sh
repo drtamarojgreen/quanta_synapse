@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The C++ review application (cpp/tools/kb_review) against a real TissDB: the
-# report, HTML and action commands, and the interactive review driven through
-# a pseudo-terminal (kb_review_tty.py).
+# report, action commands, config persistence, and the interactive TUI review
+# driven through a pseudo-terminal (kb_review_tty.py).
 source "$(dirname "$0")/with_tissdb.sh"
 CPP_BUILD="${QS_KB_CPP_BUILD:-$REPO/cpp/build}"   # scripts/coverage.sh points this at cpp/build-cov
 if [[ ! -x "$CPP_BUILD/kb_review" ]]; then make -C "$REPO/cpp" --no-print-directory >/dev/null; fi
@@ -17,8 +17,6 @@ kb record-task --project p --title "Broke the build" --summary s --outcome faile
 check "report lists the duplicate and the failure" bash -c "$(declare -f review); CPP_BUILD='$CPP_BUILD' review report | grep -q 'duplicate_entries: 2 rules titled'"
 check_exit "report --fail-on high fails while a high finding exists" 1 review report --fail-on high
 check "report --json is valid JSON" bash -c "'$CPP_BUILD/kb_review' report --json | python3 -c 'import json,sys; json.load(sys.stdin)'"
-check "html writes a review page" review html "$SCENARIO_DIR/review.html"
-check "the page embeds the review data" grep -q 'id="review-data"' "$SCENARIO_DIR/review.html"
 check_exit "the interactive review refuses to run without a terminal" 2 bash -c "'$CPP_BUILD/kb_review' </dev/null"
 check_exit "merge needs a duplicate" 2 review merge keep-rule
 check_exit "unknown commands are rejected" 2 review frobnicate

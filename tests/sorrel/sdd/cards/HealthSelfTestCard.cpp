@@ -109,15 +109,69 @@ int main(int argc, char** argv) {
               {"handlers.cpp", std::string("void g() {\n    try { f(); } cat") + "ch (...) {}\n}\n"},
               {"clean.py", std::string("try:\n    f()\nexc") + "ept OSError:\n    pass  # optional cache\n"}},
              {{"silent_handlers", 2}, {"broad_handlers", 1}}},
+            {"cards/ModularityCard", "measure_modularity", "modularity.facts", ".py", {}, {}},
+            {"cards/MaintainabilityCard", "measure_maintainability", "maintainability.facts", ".py", {}, {}},
+            {"cards/LegibilityCard", "measure_legibility", "legibility.facts", ".py .cpp", {}, {}},
         };
         // Source length: one file of max_lines + 7 lines gives exactly 7 excess lines.
-        setenv("SDD_FACTS_FILE", (facts_dir + "/source_length.facts").c_str(), 1);
-        const size_t max_lines = static_cast<size_t>(health::Facts("").number("max_lines"));
-        unsetenv("SDD_FACTS_FILE");
+        auto read_num = [&](const std::string& file, const std::string& key, double fallback = 0) {
+            setenv("SDD_FACTS_FILE", (facts_dir + "/" + file).c_str(), 1);
+            const double v = fallback > 0 ? health::Facts("").number(key, fallback) : health::Facts("").number(key);
+            unsetenv("SDD_FACTS_FILE");
+            return static_cast<size_t>(v);
+        };
+        const size_t max_lines = read_num("source_length.facts", "max_lines");
         std::string long_file;
         for (size_t i = 0; i < max_lines + 7; ++i) long_file += "a = b\n";
         fixtures[2].files = {{"long.py", long_file}, {"short.py", "a = b\n"}};
         fixtures[2].expected = {{"excess_lines", 7}, {"files_over_max_lines", 1}};
+
+        // Modularity: one function exceeding max_function_lines by 5, one exceeding max_parameters by 2.
+        const size_t max_fn_lines = read_num("modularity.facts", "max_function_lines");
+        const size_t max_params = read_num("modularity.facts", "max_parameters");
+        std::string long_fn = "def oversized():\n";
+        for (size_t i = 0; i < max_fn_lines + 4; ++i) long_fn += "    x = " + std::to_string(i) + "\n";
+        std::string params;
+        for (size_t i = 0; i < max_params + 2; ++i) params += (i ? ", " : "") + std::string("p") + std::to_string(i);
+        long_fn += "\ndef wide(" + params + "):\n    return p0\n";
+        fixtures[5].files = {{"mod.py", long_fn},
+                             {"clean.py", "class C:\n    def ok(self, a, b):\n        return a + b\n"}};
+        fixtures[5].expected = {{"functions_over_max_lines", 1}, {"excess_function_lines", 5},
+                                {"functions_over_max_params", 1}};
+
+        // Maintainability: one function exceeding max_complexity by 3 and one repeated duplicate block.
+        const size_t max_cx = read_num("maintainability.facts", "max_complexity");
+        const size_t dup_win = read_num("maintainability.facts", "duplicate_window_lines", 6);
+        std::string cx_fn = "def branchy(v):\n";
+        for (size_t i = 0; i < max_cx + 2; ++i) cx_fn += "    if v == " + std::to_string(i) + ":\n        v += 1\n";
+        cx_fn += "    return v\n";
+        std::string dup_block;
+        for (size_t i = 0; i < dup_win; ++i)
+            dup_block += "    total_value_" + std::to_string(i) + " = compute_step(arg, " + std::to_string(i) + ")\n";
+        fixtures[6].files = {{"maint.py", cx_fn + "\ndef first(arg):\n" + dup_block +
+                                          "\ndef second(arg):\n" + dup_block},
+                             {"clean.py", "def simple(x):\n    return x + 1\n"}};
+        fixtures[6].expected = {{"complex_functions", 1}, {"excess_complexity", 3},
+                                {"duplicate_blocks", 1}, {"duplicate_lines", dup_win}};
+
+        // Legibility: one over-long line, one deeply nested line, two packed-statement lines, plus clean idioms.
+        const size_t max_len = read_num("legibility.facts", "max_line_length");
+        const size_t max_nest = read_num("legibility.facts", "max_nesting_depth");
+        const size_t indent_step = read_num("legibility.facts", "indent_step", 4);
+        std::string deep_fn = "def nested(x):\n";
+        for (size_t d = 0; d <= max_nest; ++d)
+            deep_fn += std::string((d + 1) * indent_step, ' ') + "if x > " + std::to_string(d) + ":\n";
+        deep_fn += std::string((max_nest + 2) * indent_step, ' ') + "return x\n";
+        std::string leg_py = "wide_value = '" + std::string(max_len + 10, 'a') + "'\n" + deep_fn +
+                             "def packed():\n    a = 1; b = 2\n    return a + b\n";
+        std::string clean_py = "url = 'https://example.invalid/" + std::string(max_len + 10, 'x') + "'\n"
+                               "def aligned(a, b):\n    return (\n" +
+                               std::string((max_nest + 3) * indent_step, ' ') + "a + b\n    )\n";
+        std::string leg_cpp = "int f(int x) {\n    int a = 1; int b = 2;\n    switch (x) {\n"
+                              "        case 1: a = 3; break;\n        default: a = 4; break;\n    }\n"
+                              "    return [](int v) { return v + 1; }(a + b);\n}\n";
+        fixtures[7].files = {{"leg.py", leg_py}, {"clean.py", clean_py}, {"leg.cpp", leg_cpp}};
+        fixtures[7].expected = {{"long_lines", 1}, {"deep_nesting_lines", 1}, {"packed_statement_lines", 2}};
 
         const char* tmpdir = std::getenv("TMPDIR");
         std::string tmpl = std::string(tmpdir && *tmpdir ? tmpdir : "/tmp") + "/sdd_selftest_XXXXXX";

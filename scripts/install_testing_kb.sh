@@ -65,49 +65,23 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-step() { printf '\n==> %s\n' "$*"; }
-fail() { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
+# shellcheck disable=SC1091
+source "$REPO_DIR/scripts/kb_install_common.sh"
 
 [[ "$SQL_FILE" = /* ]] || SQL_FILE="$REPO_DIR/$SQL_FILE"
 [[ -f "$SQL_FILE" ]] || fail "SQL script not found: $SQL_FILE"
-command -v python3 >/dev/null || fail "python3 is required"
-export QS_KB_HOME
-export PYTHONPATH="$REPO_DIR/python${PYTHONPATH:+:$PYTHONPATH}"
-KB=(python3 -m quanta_synapse.knowledge_base)
+kb_init_env
 
 # ------------------------------------------------------------ 2. validate first
 step "Validating $(basename "$SQL_FILE")"
-if ! VALIDATION="$("${KB[@]}" load-sql "$SQL_FILE" --dry-run 2>&1)"; then
-    printf '%s\n' "$VALIDATION" | grep -v '^\s*\[dry-run\]' >&2
-    fail "the SQL script is invalid; nothing was changed"
-fi
-printf '    %s\n' "$(printf '%s\n' "$VALIDATION" | grep 'statements valid')"
+kb_validate_sql_file "$SQL_FILE"
 if [[ $DRY_RUN -eq 1 ]]; then
     step "Dry run complete; nothing was changed"
     exit 0
 fi
 
 # ------------------------------------------- 1. knowledge base installed/running
-step "Checking the knowledge base"
-if [[ -f "$QS_KB_HOME/kb.env" ]]; then
-    # shellcheck disable=SC1091
-    source "$QS_KB_HOME/kb.env"
-fi
-if ! "${KB[@]}" status >/dev/null 2>&1; then
-    if [[ -f "$QS_KB_HOME/kb.env" && "${QS_KB_EXTERNAL:-0}" != "1" && -x "$QS_KB_HOME/bin/tissdb" ]]; then
-        echo "    TissDB is installed but not running; starting it"
-        "$REPO_DIR/scripts/kb_server.sh" start
-    elif [[ $BASE_INSTALL -eq 1 ]]; then
-        echo "    Knowledge base not installed; running install_knowledge_base.sh"
-        "$REPO_DIR/scripts/install_knowledge_base.sh" --home "$QS_KB_HOME" \
-            "${BASE_ARGS[@]+"${BASE_ARGS[@]}"}"
-        # shellcheck disable=SC1091
-        source "$QS_KB_HOME/kb.env"
-    else
-        fail "the knowledge base is not reachable (run scripts/install_knowledge_base.sh)"
-    fi
-fi
-"${KB[@]}" status
+kb_ensure_running
 
 # ------------------------------------------------------------------- 3. load it
 step "Loading template '$TEMPLATE_NAME'"

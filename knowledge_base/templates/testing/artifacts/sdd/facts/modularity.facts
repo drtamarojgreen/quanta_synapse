@@ -1,0 +1,16 @@
+# Facts for card measure_modularity (cards/ModularityCard.cpp): function length
+# and parameter count across source files. Lines beyond max_function_lines and
+# parameters beyond max_parameters reduce modularity_score.
+Situation: Default
+Is repo_root = ../../..
+Is roots = .
+Is extensions = .py .c .cc .cpp .h .hpp .go .rs .java .kt .js .jsx .ts .tsx .rb .php .cs .swift .sh
+Is skip_dirs = .git .hg .svn node_modules vendor build dist target out __pycache__ .venv venv .tox .mypy_cache .pytest_cache coverage
+Is exclude = tests/sorrel/sdd/
+Is max_function_lines = 60
+Is hard_max_function_lines = 250
+Is max_parameters = 6
+Is param_penalty_lines = 15
+Is min_score = 80
+Is weight = 1
+Is max_details = 10

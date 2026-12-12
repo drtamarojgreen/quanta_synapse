@@ -1,0 +1,17 @@
+# Facts for card measure_maintainability (cards/MaintainabilityCard.cpp):
+# cyclomatic branching complexity per function and repeated normalized code blocks.
+Situation: Default
+Is repo_root = ../../..
+Is roots = python/quanta_synapse cpp/src cpp/include cpp/tools quanta_synapse_app.cpp scripts knowledge_base/templates tests/sorrel/sdd/support tests/scenarios
+Is extensions = .py .c .cc .cpp .h .hpp .go .rs .java .kt .js .jsx .ts .tsx .rb .php .cs .swift .sh
+Is skip_dirs = .git .hg .svn node_modules vendor build dist target out __pycache__ .venv venv .tox .mypy_cache .pytest_cache coverage
+Is exclude = tests/sorrel/sdd/ knowledge_base/templates/testing/artifacts/sdd/ knowledge_base/templates/test_frameworks/
+Is max_complexity = 15
+Is duplicate_window_lines = 6
+Is weight_complexity = 1
+Is weight_duplication = 1
+Is duplication_penalty = 5
+Is min_score = 84
+Is weight = 1
+Is max_details = 10
+Is baseline_maintainability_score = 87.6

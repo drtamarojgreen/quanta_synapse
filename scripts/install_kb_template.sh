@@ -58,13 +58,9 @@ while [[ $# -gt 0 ]]; do
 done
 [[ ${#NAMES[@]} -gt 0 ]] || { usage >&2; echo; echo "Available templates:"; list_templates; exit 2; }
 
-step() { printf '\n==> %s\n' "$*"; }
-fail() { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
-
-command -v python3 >/dev/null || fail "python3 is required"
-export QS_KB_HOME
-export PYTHONPATH="$REPO_DIR/python${PYTHONPATH:+:$PYTHONPATH}"
-KB=(python3 -m quanta_synapse.knowledge_base)
+# shellcheck disable=SC1091
+source "$REPO_DIR/scripts/kb_install_common.sh"
+kb_init_env
 
 FILES=()
 for name in "${NAMES[@]}"; do
@@ -83,34 +79,11 @@ python3 "$TEMPLATES_DIR/build_json_templates.py" --check >/dev/null \
 python3 "$TEMPLATES_DIR/test_frameworks/build.py" --check >/dev/null \
     || fail "generated templates are stale; run python3 knowledge_base/templates/test_frameworks/build.py"
 for f in "${FILES[@]}"; do
-    if ! out="$("${KB[@]}" load-sql "$f" --dry-run 2>&1)"; then
-        printf '%s\n' "$out" | grep -v '^\s*\[dry-run\]' >&2
-        fail "$(basename "$f") is invalid; nothing was changed"
-    fi
-    printf '    %s\n' "$(printf '%s\n' "$out" | grep 'statements valid')"
+    kb_validate_sql_file "$f"
 done
 [[ $DRY_RUN -eq 1 ]] && { step "Dry run complete; nothing was changed"; exit 0; }
 
-step "Checking the knowledge base"
-if [[ -f "$QS_KB_HOME/kb.env" ]]; then
-    # shellcheck disable=SC1091
-    source "$QS_KB_HOME/kb.env"
-fi
-if ! "${KB[@]}" status >/dev/null 2>&1; then
-    if [[ -f "$QS_KB_HOME/kb.env" && "${QS_KB_EXTERNAL:-0}" != "1" && -x "$QS_KB_HOME/bin/tissdb" ]]; then
-        echo "    TissDB is installed but not running; starting it"
-        "$REPO_DIR/scripts/kb_server.sh" start
-    elif [[ $BASE_INSTALL -eq 1 ]]; then
-        echo "    Knowledge base not installed; running install_knowledge_base.sh"
-        "$REPO_DIR/scripts/install_knowledge_base.sh" --home "$QS_KB_HOME" \
-            "${BASE_ARGS[@]+"${BASE_ARGS[@]}"}"
-        # shellcheck disable=SC1091
-        source "$QS_KB_HOME/kb.env"
-    else
-        fail "the knowledge base is not reachable (run scripts/install_knowledge_base.sh)"
-    fi
-fi
-"${KB[@]}" status
+kb_ensure_running
 
 step "Loading"
 for f in "${FILES[@]}"; do

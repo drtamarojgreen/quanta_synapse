@@ -31,12 +31,16 @@ private:
     int status_;
 };
 
+constexpr const char* kDefaultTissDBHost = "127.0.0.1";
+constexpr int kDefaultTissDBPort = 9876;
+constexpr int kDefaultTissDBTimeoutMs = 10000;
+
 struct ClientConfig {
-    std::string host = "127.0.0.1";
-    int port = 9876;
+    std::string host = kDefaultTissDBHost;
+    int port = kDefaultTissDBPort;
     std::string database = "knowledge_base";
     std::string token = "static_test_token";
-    int timeoutMs = 10000;
+    int timeoutMs = kDefaultTissDBTimeoutMs;
 
     // Reads QS_KB_HOST, QS_KB_PORT, QS_KB_DB, QS_KB_TOKEN, QS_KB_TIMEOUT (seconds).
     static ClientConfig fromEnv();

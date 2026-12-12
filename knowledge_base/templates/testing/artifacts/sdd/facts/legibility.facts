@@ -1,0 +1,20 @@
+# Facts for card measure_legibility (cards/LegibilityCard.cpp): over-long lines,
+# deep nesting inside functions and packed multi-statement lines.
+Situation: Default
+Is repo_root = ../../..
+Is roots = .
+Is extensions = .py .c .cc .cpp .h .hpp .go .rs .java .kt .js .jsx .ts .tsx .rb .php .cs .swift .sh
+Is skip_dirs = .git .hg .svn node_modules vendor build dist target out __pycache__ .venv venv .tox .mypy_cache .pytest_cache coverage
+Is exclude = tests/sorrel/sdd/
+Is max_line_length = 120
+Is max_nesting_depth = 4
+Is tab_width = 4
+Is indent_step = 4
+Is weight_long_lines = 1
+Is weight_deep_nesting = 2
+Is weight_packed_statements = 2
+Is full_score_density = 5
+Is zero_score_density = 80
+Is min_score = 80
+Is weight = 1
+Is max_details = 10

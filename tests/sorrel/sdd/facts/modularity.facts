@@ -1,0 +1,17 @@
+# Facts for card measure_modularity (cards/ModularityCard.cpp): function length
+# and parameter count across source files. Lines beyond max_function_lines and
+# parameters beyond max_parameters reduce modularity_score.
+Situation: Default
+Is repo_root = ../../..
+Is roots = python/quanta_synapse cpp/src cpp/include cpp/tools quanta_synapse_app.cpp scripts knowledge_base/templates tests/sorrel/sdd/support tests/scenarios
+Is extensions = .py .c .cc .cpp .h .hpp .go .rs .java .kt .js .jsx .ts .tsx .rb .php .cs .swift .sh
+Is skip_dirs = .git .hg .svn node_modules vendor build dist target out __pycache__ .venv venv .tox .mypy_cache .pytest_cache coverage
+Is exclude = tests/sorrel/sdd/ knowledge_base/templates/testing/artifacts/sdd/ knowledge_base/templates/test_frameworks/
+Is max_function_lines = 60
+Is hard_max_function_lines = 400
+Is max_parameters = 6
+Is param_penalty_lines = 15
+Is min_score = 80
+Is weight = 1
+Is max_details = 10
+Is baseline_modularity_score = 83.9

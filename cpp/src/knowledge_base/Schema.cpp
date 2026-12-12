@@ -6,11 +6,22 @@
 
 namespace quanta::kb::schema {
 
+namespace {
+
+constexpr int kPriorityRule = 9;
+constexpr int kPriorityInstruction = 7;
+constexpr int kPriorityGuideline = 5;
+constexpr int kPrioritySuggestion = 3;
+constexpr size_t kTimestampBufferSize = 32;
+constexpr unsigned char kAsciiLimit = 0x80;
+
+}  // namespace
+
 int defaultPriority(const std::string& kind) {
-    if (kind == "rule") return 9;
-    if (kind == "instruction") return 7;
-    if (kind == "guideline") return 5;
-    return 3;
+    if (kind == "rule") return kPriorityRule;
+    if (kind == "instruction") return kPriorityInstruction;
+    if (kind == "guideline") return kPriorityGuideline;
+    return kPrioritySuggestion;
 }
 
 bool isEntryKind(const std::string& kind) {
@@ -25,7 +36,7 @@ std::string utcNow() {
     std::time_t t = std::time(nullptr);
     std::tm tm{};
     gmtime_r(&t, &tm);
-    char buf[32];
+    char buf[kTimestampBufferSize];
     std::strftime(buf, sizeof(buf), "%Y-%m-%dT%H:%M:%SZ", &tm);
     return buf;
 }
@@ -41,7 +52,7 @@ std::string normalizeTag(const std::string& tag) {
         if (c == ' ') c = '-';
         c = static_cast<unsigned char>(std::tolower(c));
         if (std::isalnum(c) || c == '_' || c == '.' || c == '+' || c == '#' || c == '-') {
-            if (c < 0x80) out += static_cast<char>(c);
+            if (c < kAsciiLimit) out += static_cast<char>(c);
         }
     }
     return out;

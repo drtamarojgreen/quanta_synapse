@@ -28,6 +28,9 @@ HEALTH_CARDS = [  # (artifact key prefix, card source, facts file)
     ("sdd-source-length", "SourceLengthCard.cpp", "source_length.facts"),
     ("sdd-weak-assertions", "WeakAssertionsCard.cpp", "weak_assertions.facts"),
     ("sdd-error-handling", "ErrorHandlingCard.cpp", "error_handling.facts"),
+    ("sdd-modularity", "ModularityCard.cpp", "modularity.facts"),
+    ("sdd-maintainability", "MaintainabilityCard.cpp", "maintainability.facts"),
+    ("sdd-legibility", "LegibilityCard.cpp", "legibility.facts"),
     ("sdd-health-selftest", "HealthSelfTestCard.cpp", "health_selftest.facts"),
 ]
 TOOLING = {"sdd-card-runner-source", "sdd-makefile", "sdd-detect-facts", "sdd-gitignore",

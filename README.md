@@ -50,15 +50,16 @@ guidance entries that appear in briefings. Install any of them with
 * **Connectors:** `KnowledgeBaseBridge` (Python) and `KnowledgeBaseConnector`
   (C++) record task outcomes, SDD runs and proposed guidance published on the
   QuantaSynapse connector, and answer briefing, entry and task requests.
-* **Review:** `cpp/build/kb_review` is a standalone Linux application for
-  reviewing the knowledge base: an interactive full-screen review with
-  findings, entries, tasks and health views and actions (merge duplicates,
-  promote lessons, mark reviewed, deprecate), plus `report`, `report --json`
-  and a self-contained `html` page.
+* **Review:** `cpp/build/kb_review` is a standalone terminal application for
+  reviewing and editing the knowledge base: an interactive full-screen TUI with
+  findings, entries, tasks and health views, full entry/task/lesson editing,
+  mouse support, a main menu, macro recording and playback, live themes and
+  JSON configuration load/save, plus `report` and `report --json`.
 * **SDD health:** `sdd-init <repo>` installs C++ cards that measure a code
   base (placeholders, hard-coded values, source length, assertion strength,
-  error handling) and score its health against thresholds kept in text facts
-  files; `sdd-record` and `sdd-status --history` track the scores per project.
+  error handling, modularity, maintainability, legibility) and score its health
+  against thresholds kept in text facts files; `sdd-record` and
+  `sdd-status --history` track the scores per project.
 
 ### Testing
 

@@ -20,11 +20,13 @@ enum class ConnectionStatus {
 };
 
 // Struct for configuration
+constexpr int kDefaultSynapseTimeoutMs = 10000;
+
 struct Config {
     std::string host;
     int port = 0;
     std::string api_key;
-    int timeout_ms = 10000; // Default timeout 10 seconds
+    int timeout_ms = kDefaultSynapseTimeoutMs; // Default timeout 10 seconds
 };
 
 class QuantaSynapse {

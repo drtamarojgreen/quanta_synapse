@@ -1286,7 +1286,10 @@ inline std::vector<SourceFile> scan(const Facts& f) {
         sf.ext = p.extension().string().empty() ? p.filename().string() : p.extension().string();
         std::istringstream lines(content);
         std::string line;
-        while (std::getline(lines, line)) sf.lines.push_back(line);
+        while (std::getline(lines, line)) {
+            if (!line.empty() && line.back() == ''\r'') line.pop_back();
+            sf.lines.push_back(line);
+        }
         files.push_back(std::move(sf));
     }
     return files;
@@ -1310,6 +1313,288 @@ inline size_t code_lines(const std::vector<SourceFile>& files) {
         for (const auto& l : f.lines)
             if (!trim(l).empty()) ++n;
     return n;
+}
+
+// Removes string literal contents so tokens inside quotes are not counted.
+inline std::string strip_strings(const std::string& line) {
+    std::string out;
+    char quote = 0;
+    for (size_t i = 0; i < line.size(); ++i) {
+        char c = line[i];
+        if (quote) {
+            if (c == ''\\'') ++i;
+            else if (c == quote) { quote = 0; out += c; }
+            continue;
+        }
+        if (c == ''"'' || c == ''\'''') quote = c;
+        out += c;
+    }
+    return out;
+}
+
+// Removes a trailing comment from a line whose strings were already stripped.
+inline std::string strip_comment(const std::string& code, const std::string& ext) {
+    size_t cut = std::string::npos;
+    if (ext == ".py" || ext == ".sh" || ext == ".bash" || ext == ".rb" || ext == ".pl" || ext == "Makefile") {
+        cut = code.find(''#'');
+    } else if (ext == ".sql" || ext == ".tissql" || ext == ".lua" || ext == ".hs") {
+        cut = code.find("--");
+    } else {
+        cut = code.find("//");
+        if (ext == ".php") {
+            size_t h = code.find(''#'');
+            if (h != std::string::npos && (cut == std::string::npos || h < cut)) cut = h;
+        }
+    }
+    return cut == std::string::npos ? code : code.substr(0, cut);
+}
+
+inline bool is_cpp_ext(const std::string& ext) {
+    return ext == ".cpp" || ext == ".cc" || ext == ".c" || ext == ".h" || ext == ".hpp" || ext == ".cxx";
+}
+
+inline bool is_indent_lang(const std::string& ext) {
+    return ext == ".py";
+}
+
+// Tracks multi-line Python docstrings, C++ raw string literals and /* ... */ block comments.
+class BlockTracker {
+public:
+    explicit BlockTracker(const std::string& ext) : ext_(ext), cpp_(is_cpp_ext(ext)) {}
+
+    // Advances state for one line and returns true when the line is inside a literal/block comment.
+    bool consume(const std::string& line) {
+        bool skipped = in_docstring_ || !raw_close_.empty() || in_block_comment_;
+        if (ext_ == ".py") {
+            size_t quotes = 0;
+            for (const char* tq : {"\"\"\"", "''''''"})
+                for (size_t p = line.find(tq); p != std::string::npos; p = line.find(tq, p + 3)) ++quotes;
+            if (quotes > 0) skipped = true;
+            if (quotes % 2 == 1) in_docstring_ = !in_docstring_;
+            return skipped;
+        }
+        if (cpp_) {
+            if (!raw_close_.empty()) {
+                if (line.find(raw_close_) != std::string::npos) raw_close_.clear();
+                return true;
+            }
+            static const std::regex raw_open("R\"([^ ()\\\\]{0,16})\\(");
+            std::smatch rm;
+            if (std::regex_search(line, rm, raw_open)) {
+                const std::string close = ")" + rm[1].str() + "\"";
+                if (line.find(close, static_cast<size_t>(rm.position(0) + rm.length(0))) == std::string::npos) {
+                    raw_close_ = close;
+                    return true;
+                }
+            }
+        }
+        if (ext_ != ".sh" && ext_ != ".bash" && ext_ != ".rb") {
+            const std::string stripped = strip_strings(line);
+            if (in_block_comment_) {
+                if (stripped.find("*/") != std::string::npos) in_block_comment_ = false;
+                return true;
+            }
+            size_t open = stripped.find("/*");
+            if (open != std::string::npos && stripped.find("*/", open + 2) == std::string::npos) {
+                size_t line_comment = stripped.find("//");
+                if (line_comment == std::string::npos || open < line_comment) {
+                    in_block_comment_ = true;
+                    return trim(stripped.substr(0, open)).empty();
+                }
+            }
+        }
+        return skipped;
+    }
+
+private:
+    std::string ext_, raw_close_;
+    bool cpp_ = false, in_docstring_ = false, in_block_comment_ = false;
+};
+
+struct FunctionSpan {
+    std::string name;
+    size_t start_line = 0;  // 1-based
+    size_t end_line = 0;    // 1-based inclusive
+    size_t body_lines = 0;  // non-empty code lines inside the function
+    size_t params = 0;
+};
+
+inline size_t indent_width_of(const std::string& line, size_t tab_width = 4) {
+    size_t cols = 0;
+    for (char c : line) {
+        if (c == '' '') ++cols;
+        else if (c == ''\t'') cols += tab_width;
+        else break;
+    }
+    return cols;
+}
+
+inline size_t count_params(const std::string& raw) {
+    const std::string inner = trim(raw);
+    if (inner.empty() || inner == "void") return 0;
+    int depth = 0;
+    size_t count = 0;
+    std::string current;
+    auto push = [&]() {
+        const std::string p = trim(current);
+        if (!p.empty() && p != "self" && p != "cls" && p != "void") ++count;
+        current.clear();
+    };
+    for (char c : inner) {
+        if (c == ''('' || c == ''['' || c == ''{'' || c == ''<'') { ++depth; current += c; }
+        else if (c == '')'' || c == '']'' || c == ''}'' || c == ''>'') { if (depth > 0) --depth; current += c; }
+        else if (c == '','' && depth == 0) push();
+        else current += c;
+    }
+    push();
+    return count;
+}
+
+// Extracts top-level and method function spans across Python, Ruby and brace-delimited languages.
+inline std::vector<FunctionSpan> extract_functions(const SourceFile& file) {
+    std::vector<FunctionSpan> out;
+    const auto& L = file.lines;
+    const size_t n = L.size();
+    static const std::set<std::string> control_words = {
+        "if", "else", "for", "while", "switch", "catch", "do", "try", "return", "sizeof", "alignof",
+        "decltype", "static_assert", "elif", "except", "with", "assert", "class", "struct", "enum",
+        "namespace", "union", "typedef", "using", "case", "default", "when", "match", "synchronized"
+    };
+    if (file.ext == ".py") {
+        static const std::regex py_def("^([ \\t]*)(?:async\\s+)?def\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\((.*)$");
+        BlockTracker tracker(file.ext);
+        for (size_t i = 0; i < n; ++i) {
+            if (tracker.consume(L[i])) continue;
+            std::smatch m;
+            if (!std::regex_search(L[i], m, py_def)) continue;
+            const size_t base_indent = indent_width_of(L[i]);
+            std::string sig = m[3].str();
+            size_t sig_end = i;
+            int parens = 1;
+            auto scan_parens = [&](const std::string& s) {
+                std::string stripped = strip_comment(strip_strings(s), file.ext);
+                for (char c : stripped) {
+                    if (c == ''('') ++parens;
+                    else if (c == '')'') { --parens; if (parens == 0) return true; }
+                }
+                return false;
+            };
+            if (!scan_parens(sig)) {
+                for (size_t k = i + 1; k < n && parens > 0; ++k) {
+                    sig += " " + trim(L[k]);
+                    sig_end = k;
+                    if (scan_parens(L[k])) break;
+                }
+            }
+            size_t close_pos = sig.rfind('')'');
+            std::string param_str = close_pos == std::string::npos ? "" : sig.substr(0, close_pos);
+            size_t end_i = sig_end, body = 0;
+            BlockTracker inner(file.ext);
+            for (size_t j = sig_end + 1; j < n; ++j) {
+                const std::string t = trim(L[j]);
+                if (t.empty()) continue;
+                if (indent_width_of(L[j]) <= base_indent) break;
+                end_i = j;
+                if (!inner.consume(L[j]) && !is_comment(file, t)) ++body;
+            }
+            out.push_back({m[2].str(), i + 1, end_i + 1, body + (sig_end - i + 1), count_params(param_str)});
+        }
+        return out;
+    }
+    if (file.ext == ".rb") {
+        static const std::regex rb_def("^([ \\t]*)def\\s+([A-Za-z0-9_?.!=]+)(?:\\s*\\(([^)]*)\\))?");
+        for (size_t i = 0; i < n; ++i) {
+            std::smatch m;
+            if (!std::regex_search(L[i], m, rb_def)) continue;
+            const size_t base_indent = indent_width_of(L[i]);
+            size_t end_i = i, body = 1;
+            for (size_t j = i + 1; j < n; ++j) {
+                const std::string t = trim(L[j]);
+                if (t.empty() || is_comment(file, t)) continue;
+                end_i = j;
+                ++body;
+                if (t == "end" && indent_width_of(L[j]) <= base_indent) break;
+            }
+            out.push_back({m[2].str(), i + 1, end_i + 1, body, count_params(m[3].str())});
+        }
+        return out;
+    }
+    // Brace-delimited languages (C/C++/Java/Go/JS/TS/Rust/PHP/C#/Kotlin/Swift)
+    static const std::regex fn_head("([A-Za-z_~][A-Za-z0-9_:]*)\\s*\\(");
+    BlockTracker tracker(file.ext);
+    for (size_t i = 0; i < n; ++i) {
+        if (tracker.consume(L[i])) continue;
+        const std::string t = trim(L[i]);
+        if (t.empty() || is_comment(file, t) || t[0] == ''#'') continue;
+        const std::string code0 = strip_comment(strip_strings(L[i]), file.ext);
+        if (code0.find(''='') != std::string::npos && code0.find("=>") == std::string::npos &&
+            code0.find("operator") == std::string::npos && code0.find(''('') > code0.find(''='')) continue;
+        std::smatch m;
+        if (!std::regex_search(code0, m, fn_head)) continue;
+        std::string name = m[1].str();
+        size_t col = name.rfind("::");
+        std::string short_name = col == std::string::npos ? name : name.substr(col + 2);
+        if (control_words.count(short_name)) continue;
+        // Collect signature through matching '')'' and check for opening ''{'' before '';''.
+        std::string sig = code0.substr(static_cast<size_t>(m.position(0) + m.length(0)));
+        int parens = 1;
+        size_t sig_line = i;
+        std::string param_str;
+        bool closed = false;
+        std::string after_paren;
+        auto scan_sig = [&](const std::string& s) {
+            for (size_t p = 0; p < s.size(); ++p) {
+                if (s[p] == ''('') { ++parens; param_str += s[p]; }
+                else if (s[p] == '')'') {
+                    --parens;
+                    if (parens == 0) { closed = true; after_paren = s.substr(p + 1); return; }
+                    param_str += s[p];
+                } else {
+                    param_str += s[p];
+                }
+            }
+        };
+        scan_sig(sig);
+        for (size_t k = i + 1; !closed && k < n && k <= i + 8; ++k) {
+            sig_line = k;
+            scan_sig(" " + strip_comment(strip_strings(L[k]), file.ext));
+        }
+        if (!closed) continue;
+        // Look for ''{'' before '';'' on sig_line or next 2 lines (e.g. C++ initializer list / const).
+        size_t brace_line = sig_line;
+        int depth = 0;
+        bool opened = false, aborted = false;
+        auto scan_open = [&](const std::string& s) {
+            for (char c : s) {
+                if (c == '';'' && !opened) { aborted = true; return; }
+                if (c == ''{'') { ++depth; opened = true; }
+                else if (c == ''}'' && opened) --depth;
+            }
+        };
+        scan_open(after_paren);
+        for (size_t k = sig_line + 1; !opened && !aborted && k < n && k <= sig_line + 4; ++k) {
+            brace_line = k;
+            scan_open(strip_comment(strip_strings(L[k]), file.ext));
+        }
+        if (!opened || aborted) continue;
+        size_t end_i = brace_line, body = brace_line - i + 1;
+        BlockTracker inner(file.ext);
+        for (size_t j = brace_line + 1; depth > 0 && j < n; ++j) {
+            if (inner.consume(L[j])) continue;
+            const std::string tj = trim(L[j]);
+            if (tj.empty() || is_comment(file, tj)) continue;
+            ++body;
+            end_i = j;
+            const std::string cj = strip_comment(strip_strings(L[j]), file.ext);
+            for (char c : cj) {
+                if (c == ''{'') ++depth;
+                else if (c == ''}'') --depth;
+            }
+        }
+        out.push_back({name, i + 1, end_i + 1, body, count_params(param_str)});
+        if (end_i > i) i = end_i;
+    }
+    return out;
 }
 
 // 100 while findings per 1000 lines stay at or below `full`, falling linearly
@@ -2097,9 +2382,624 @@ INSERT INTO kb_test_artifacts
   (template, artifact, method, sort_order, name, location, purpose, format, conventions, skeleton)
 VALUES
   ('testing',
-   'sdd-health-selftest-card',
+   'sdd-modularity-card',
    'sdd',
    30,
+   'Health card measure_modularity',
+   'tests/sorrel/sdd/cards/ModularityCard.cpp',
+   'Function length beyond max_function_lines and parameter count beyond max_parameters across source files; modularity_score and longest_function_lines.',
+   'C++17 card using cards/sdd_health.h; configured by facts/modularity.facts.',
+   'Shared tooling: replaced by sdd-init --update. Tune the facts file, not the card.',
+   '// @Card: measure_modularity
+// @Situation Default
+// @Facts modularity.facts
+// @Results modularity_score >= min_score
+// @Results longest_function_lines <= hard_max_function_lines
+
+// Measures how modular the codebase is by scoring function length and
+// parameter count across source files. Every line of a function beyond
+// max_function_lines is an excess line, and every parameter beyond
+// max_parameters adds param_penalty_lines of effective excess. The score is
+// the share of function lines that are not excess (100 when every function
+// stays within both limits).
+
+#include "sdd_health.h"
+
+namespace {
+
+constexpr double kFullScore = 100.0;
+constexpr double kDefaultParamPenalty = 15.0;
+
+struct FindingItem {
+    size_t severity;
+    std::string text;
+};
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    return health::run_card(argc, argv, "measure_modularity", "modularity.facts",
+                            [](const health::Facts& f, health::Report& r) {
+        const size_t max_fn_lines = static_cast<size_t>(f.number("max_function_lines"));
+        const size_t max_params = static_cast<size_t>(f.number("max_parameters"));
+        const double param_penalty = f.number("param_penalty_lines", kDefaultParamPenalty);
+        if (max_fn_lines == 0) throw std::runtime_error("max_function_lines must be positive");
+
+        const auto files = health::scan(f);
+        if (files.empty()) throw std::runtime_error("no files matched roots and extensions");
+
+        size_t functions = 0, total_fn_lines = 0, longest_fn = 0, max_params_seen = 0;
+        size_t over_lines = 0, over_params = 0, excess_lines = 0, excess_params = 0;
+        std::vector<FindingItem> items;
+
+        for (const auto& file : files) {
+            for (const auto& fn : health::extract_functions(file)) {
+                ++functions;
+                total_fn_lines += fn.body_lines;
+                longest_fn = std::max(longest_fn, fn.body_lines);
+                max_params_seen = std::max(max_params_seen, fn.params);
+                const std::string where = file.rel + ":" + std::to_string(fn.start_line) + ": " + fn.name + "()";
+                if (fn.body_lines > max_fn_lines) {
+                    const size_t extra = fn.body_lines - max_fn_lines;
+                    ++over_lines;
+                    excess_lines += extra;
+                    items.push_back({extra, where + " is " + std::to_string(fn.body_lines) +
+                                                " lines (max " + std::to_string(max_fn_lines) + ")"});
+                }
+                if (fn.params > max_params) {
+                    const size_t extra = fn.params - max_params;
+                    ++over_params;
+                    excess_params += extra;
+                    items.push_back({extra * static_cast<size_t>(param_penalty),
+                                     where + " takes " + std::to_string(fn.params) +
+                                         " parameters (max " + std::to_string(max_params) + ")"});
+                }
+            }
+        }
+
+        std::sort(items.begin(), items.end(),
+                  [](const FindingItem& a, const FindingItem& b) { return a.severity > b.severity; });
+        for (const auto& item : items) r.finding(item.text);
+
+        const double effective_excess = static_cast<double>(excess_lines) +
+                                        static_cast<double>(excess_params) * param_penalty;
+        const double score = total_fn_lines
+                                 ? std::max(0.0, kFullScore * (1.0 - effective_excess /
+                                                                         static_cast<double>(total_fn_lines)))
+                                 : kFullScore;
+
+        r.count("modularity_files_scanned", files.size());
+        r.count("functions_scanned", functions);
+        r.count("functions_over_max_lines", over_lines);
+        r.count("longest_function_lines", longest_fn);
+        r.value("mean_function_lines", functions ? static_cast<double>(total_fn_lines) / functions : 0.0);
+        r.count("excess_function_lines", excess_lines);
+        r.count("functions_over_max_params", over_params);
+        r.count("max_function_params", max_params_seen);
+        r.value("modularity_score", score);
+    });
+}
+');
+
+INSERT INTO kb_test_artifacts
+  (template, artifact, method, sort_order, name, location, purpose, format, conventions, skeleton)
+VALUES
+  ('testing',
+   'sdd-modularity-facts',
+   'sdd',
+   31,
+   'Facts for measure_modularity',
+   'tests/sorrel/sdd/facts/modularity.facts',
+   'Scan roots, patterns, scoring parameters and thresholds of measure_modularity.',
+   'Situation: Default block of ''Is key = value'' lines; # comment lines.',
+   'Project-owned once written (never replaced by --update). Paths are relative to repo_root, which is relative to tests/sorrel/sdd. make baseline records the measured score as baseline_<key>.',
+   '# Facts for card measure_modularity (cards/ModularityCard.cpp): function length
+# and parameter count across source files. Lines beyond max_function_lines and
+# parameters beyond max_parameters reduce modularity_score.
+Situation: Default
+Is repo_root = ../../..
+Is roots = .
+Is extensions = .py .c .cc .cpp .h .hpp .go .rs .java .kt .js .jsx .ts .tsx .rb .php .cs .swift .sh
+Is skip_dirs = .git .hg .svn node_modules vendor build dist target out __pycache__ .venv venv .tox .mypy_cache .pytest_cache coverage
+Is exclude = tests/sorrel/sdd/
+Is max_function_lines = 60
+Is hard_max_function_lines = 250
+Is max_parameters = 6
+Is param_penalty_lines = 15
+Is min_score = 80
+Is weight = 1
+Is max_details = 10
+');
+
+INSERT INTO kb_test_artifacts
+  (template, artifact, method, sort_order, name, location, purpose, format, conventions, skeleton)
+VALUES
+  ('testing',
+   'sdd-maintainability-card',
+   'sdd',
+   32,
+   'Health card measure_maintainability',
+   'tests/sorrel/sdd/cards/MaintainabilityCard.cpp',
+   'Cyclomatic branching complexity per function beyond max_complexity and repeated normalized code blocks; maintainability_score.',
+   'C++17 card using cards/sdd_health.h; configured by facts/maintainability.facts.',
+   'Shared tooling: replaced by sdd-init --update. Tune the facts file, not the card.',
+   '// @Card: measure_maintainability
+// @Situation Default
+// @Facts maintainability.facts
+// @Results maintainability_score >= min_score
+
+// Measures how maintainable the codebase is across two dimensions:
+//   complexity     cyclomatic branching points per function beyond max_complexity;
+//                  complexity_health = max(0, 1 - excess_complexity / total_complexity)
+//   duplication    repeated normalized blocks of duplicate_window_lines code lines;
+//                  duplication_health = max(0, 1 - duplicate_lines * duplication_penalty / code_lines)
+// maintainability_score is the weighted mean of both (0-100), weighted by
+// weight_complexity and weight_duplication.
+
+#include "sdd_health.h"
+
+namespace {
+
+constexpr size_t kDefaultWindow = 6;
+constexpr size_t kMinNormalizedChars = 12;
+constexpr double kFullScore = 100.0;
+constexpr double kDefaultWeightComplexity = 1.0;
+constexpr double kDefaultWeightDuplication = 1.0;
+constexpr double kDefaultDupPenalty = 5.0;
+
+std::string normalize_code(const std::string& line, const std::string& ext) {
+    const std::string code = health::strip_comment(health::strip_strings(line), ext);
+    std::string out;
+    bool space = false;
+    for (unsigned char c : code) {
+        if (std::isspace(c)) {
+            space = true;
+        } else {
+            if (space && !out.empty()) out += '' '';
+            out += static_cast<char>(c);
+            space = false;
+        }
+    }
+    return out;
+}
+
+bool is_boilerplate_line(const std::string& norm) {
+    if (norm.size() < kMinNormalizedChars) return true;
+    if (norm.rfind("#include", 0) == 0 || norm.rfind("import ", 0) == 0 || norm.rfind("from ", 0) == 0 ||
+        norm.rfind("using ", 0) == 0 || norm.rfind("package ", 0) == 0 || norm.rfind("namespace ", 0) == 0) {
+        return true;
+    }
+    return false;
+}
+
+size_t count_branches(const std::string& code, const std::string& ext) {
+    static const std::regex kw_re("\\b(if|elif|for|while|case|catch|except|rescue)\\b");
+    static const std::regex py_logic_re("\\b(and|or)\\b");
+    size_t n = 0;
+    for (auto it = std::sregex_iterator(code.begin(), code.end(), kw_re); it != std::sregex_iterator(); ++it) ++n;
+    if (ext == ".py" || ext == ".rb") {
+        for (auto it = std::sregex_iterator(code.begin(), code.end(), py_logic_re);
+             it != std::sregex_iterator(); ++it) ++n;
+        return n;
+    }
+    for (size_t i = 0; i < code.size(); ++i) {
+        if (i + 1 < code.size() && ((code[i] == ''&'' && code[i + 1] == ''&'') || (code[i] == ''|'' && code[i + 1] == ''|''))) {
+            ++n;
+            ++i;
+        } else if (code[i] == ''?'') {
+            const bool nullish = i + 1 < code.size() && (code[i + 1] == ''.'' || code[i + 1] == ''?'');
+            if (!nullish) ++n;
+        }
+    }
+    return n;
+}
+
+struct NormLine {
+    size_t file_index;
+    size_t line_no;
+    std::string text;
+};
+
+struct FindingItem {
+    size_t severity;
+    std::string text;
+};
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    return health::run_card(argc, argv, "measure_maintainability", "maintainability.facts",
+                            [](const health::Facts& f, health::Report& r) {
+        const size_t max_complexity = static_cast<size_t>(f.number("max_complexity"));
+        const size_t window = static_cast<size_t>(f.number("duplicate_window_lines", kDefaultWindow));
+        const double weight_cx = f.number("weight_complexity", kDefaultWeightComplexity);
+        const double weight_dup = f.number("weight_duplication", kDefaultWeightDuplication);
+        const double dup_penalty = f.number("duplication_penalty", kDefaultDupPenalty);
+        if (max_complexity == 0 || window < 2 || weight_cx + weight_dup <= 0) {
+            throw std::runtime_error("invalid maintainability parameters in facts");
+        }
+
+        const auto files = health::scan(f);
+        if (files.empty()) throw std::runtime_error("no files matched roots and extensions");
+
+        size_t functions = 0, complex_fns = 0, max_cx = 0, total_cx = 0, excess_cx = 0;
+        std::vector<FindingItem> findings;
+
+        for (const auto& file : files) {
+            for (const auto& fn : health::extract_functions(file)) {
+                ++functions;
+                size_t cx = 1;
+                health::BlockTracker tracker(file.ext);
+                const size_t start_idx = fn.start_line > 0 ? fn.start_line - 1 : 0;
+                const size_t end_idx = std::min(fn.end_line, file.lines.size());
+                for (size_t i = start_idx; i < end_idx; ++i) {
+                    if (tracker.consume(file.lines[i])) continue;
+                    const std::string t = health::trim(file.lines[i]);
+                    if (t.empty() || health::is_comment(file, t)) continue;
+                    const std::string code = health::strip_comment(health::strip_strings(file.lines[i]), file.ext);
+                    cx += count_branches(code, file.ext);
+                }
+                total_cx += cx;
+                max_cx = std::max(max_cx, cx);
+                if (cx > max_complexity) {
+                    const size_t extra = cx - max_complexity;
+                    ++complex_fns;
+                    excess_cx += extra;
+                    findings.push_back({extra * 10, file.rel + ":" + std::to_string(fn.start_line) + ": " +
+                                                        fn.name + "() complexity " + std::to_string(cx) +
+                                                        " (max " + std::to_string(max_complexity) + ")"});
+                }
+            }
+        }
+
+        // Collect normalized code lines per file for duplicate block detection.
+        std::vector<std::vector<NormLine>> per_file(files.size());
+        for (size_t fi = 0; fi < files.size(); ++fi) {
+            health::BlockTracker tracker(files[fi].ext);
+            for (size_t li = 0; li < files[fi].lines.size(); ++li) {
+                if (tracker.consume(files[fi].lines[li])) continue;
+                const std::string t = health::trim(files[fi].lines[li]);
+                if (t.empty() || health::is_comment(files[fi], t)) continue;
+                const std::string norm = normalize_code(files[fi].lines[li], files[fi].ext);
+                if (is_boilerplate_line(norm)) continue;
+                per_file[fi].push_back({fi, li + 1, norm});
+            }
+        }
+
+        std::map<std::string, std::pair<size_t, size_t>> seen;
+        std::set<std::pair<size_t, size_t>> dup_line_set;
+        size_t duplicate_blocks = 0;
+        for (size_t fi = 0; fi < files.size(); ++fi) {
+            const auto& nl = per_file[fi];
+            if (nl.size() < window) continue;
+            bool in_dup = false;
+            for (size_t i = 0; i + window <= nl.size(); ++i) {
+                std::string block;
+                for (size_t k = 0; k < window; ++k) block += nl[i + k].text + "\n";
+                auto it = seen.find(block);
+                if (it == seen.end()) {
+                    seen.emplace(std::move(block), std::make_pair(fi, nl[i].line_no));
+                    in_dup = false;
+                    continue;
+                }
+                for (size_t k = 0; k < window; ++k) dup_line_set.insert({fi, nl[i + k].line_no});
+                if (!in_dup) {
+                    ++duplicate_blocks;
+                    findings.push_back({window, files[fi].rel + ":" + std::to_string(nl[i].line_no) +
+                                                    ": duplicate block (" + std::to_string(window) +
+                                                    "+ lines, also at " + files[it->second.first].rel + ":" +
+                                                    std::to_string(it->second.second) + ")"});
+                    in_dup = true;
+                }
+            }
+        }
+
+        std::sort(findings.begin(), findings.end(),
+                  [](const FindingItem& a, const FindingItem& b) { return a.severity > b.severity; });
+        for (const auto& item : findings) r.finding(item.text);
+
+        const size_t lines = health::code_lines(files);
+        const size_t dup_lines = dup_line_set.size();
+        const double cx_health = total_cx ? std::max(0.0, 1.0 - static_cast<double>(excess_cx) /
+                                                                    static_cast<double>(total_cx))
+                                          : 1.0;
+        const double dup_health = lines ? std::max(0.0, 1.0 - static_cast<double>(dup_lines) * dup_penalty /
+                                                                  static_cast<double>(lines))
+                                        : 1.0;
+        const double score = kFullScore * (weight_cx * cx_health + weight_dup * dup_health) /
+                             (weight_cx + weight_dup);
+
+        r.count("maintainability_files_scanned", files.size());
+        r.count("maintainability_lines_of_code", lines);
+        r.count("maintainability_functions", functions);
+        r.count("complex_functions", complex_fns);
+        r.count("max_complexity", max_cx);
+        r.value("mean_complexity", functions ? static_cast<double>(total_cx) / functions : 0.0);
+        r.count("excess_complexity", excess_cx);
+        r.count("duplicate_blocks", duplicate_blocks);
+        r.count("duplicate_lines", dup_lines);
+        r.value("maintainability_score", score);
+    });
+}
+');
+
+INSERT INTO kb_test_artifacts
+  (template, artifact, method, sort_order, name, location, purpose, format, conventions, skeleton)
+VALUES
+  ('testing',
+   'sdd-maintainability-facts',
+   'sdd',
+   33,
+   'Facts for measure_maintainability',
+   'tests/sorrel/sdd/facts/maintainability.facts',
+   'Scan roots, patterns, scoring parameters and thresholds of measure_maintainability.',
+   'Situation: Default block of ''Is key = value'' lines; # comment lines.',
+   'Project-owned once written (never replaced by --update). Paths are relative to repo_root, which is relative to tests/sorrel/sdd. make baseline records the measured score as baseline_<key>.',
+   '# Facts for card measure_maintainability (cards/MaintainabilityCard.cpp):
+# cyclomatic branching complexity per function and repeated normalized code blocks.
+Situation: Default
+Is repo_root = ../../..
+Is roots = .
+Is extensions = .py .c .cc .cpp .h .hpp .go .rs .java .kt .js .jsx .ts .tsx .rb .php .cs .swift .sh
+Is skip_dirs = .git .hg .svn node_modules vendor build dist target out __pycache__ .venv venv .tox .mypy_cache .pytest_cache coverage
+Is exclude = tests/sorrel/sdd/
+Is max_complexity = 15
+Is duplicate_window_lines = 6
+Is weight_complexity = 1
+Is weight_duplication = 1
+Is duplication_penalty = 5
+Is min_score = 80
+Is weight = 1
+Is max_details = 10
+');
+
+INSERT INTO kb_test_artifacts
+  (template, artifact, method, sort_order, name, location, purpose, format, conventions, skeleton)
+VALUES
+  ('testing',
+   'sdd-legibility-card',
+   'sdd',
+   34,
+   'Health card measure_legibility',
+   'tests/sorrel/sdd/cards/LegibilityCard.cpp',
+   'Over-long lines, deep nesting inside functions and packed multi-statement lines; legibility_score.',
+   'C++17 card using cards/sdd_health.h; configured by facts/legibility.facts.',
+   'Shared tooling: replaced by sdd-init --update. Tune the facts file, not the card.',
+   '// @Card: measure_legibility
+// @Situation Default
+// @Facts legibility.facts
+// @Results legibility_score >= min_score
+
+// Measures how legible and scannable the codebase is across three properties:
+//   long_lines          lines exceeding max_line_length columns (excluding URLs
+//                       and multi-line docstrings / raw strings)
+//   deep_nesting        code lines nested deeper than max_nesting_depth levels
+//                       inside functions (indent steps for Python, brace depth
+//                       for brace languages)
+//   packed_statements   code lines packing multiple statements separated by '';''
+//                       on a single line (outside for(...) headers and strings)
+// Each category has a weight; legibility_score falls with weighted findings per
+// 1000 lines of code between full_score_density and zero_score_density.
+
+#include "sdd_health.h"
+
+namespace {
+
+constexpr unsigned char kUtf8Mask = 0xC0;
+constexpr unsigned char kUtf8Cont = 0x80;
+constexpr size_t kDefaultTabWidth = 4;
+constexpr size_t kDefaultIndentStep = 4;
+
+size_t line_columns(const std::string& line, size_t tab_width) {
+    size_t cols = 0;
+    for (unsigned char c : line) {
+        if (c == ''\r'') continue;
+        if (c == ''\t'') cols += tab_width;
+        else if ((c & kUtf8Mask) != kUtf8Cont) ++cols;
+    }
+    return cols;
+}
+
+bool has_url(const std::string& line) {
+    return line.find("http://") != std::string::npos || line.find("https://") != std::string::npos;
+}
+
+bool is_packed_statements(const std::string& code, const std::string& ext) {
+    if (ext == ".sh" || ext == ".bash") return false;
+    static const std::regex for_hdr("\\bfor\\s*\\(");
+    if (std::regex_search(code, for_hdr)) return false;
+    static const std::regex simple_case("^\\s*(case\\b[^:]*|default)\\s*:[^;]*;\\s*(break|continue|return\\b[^;]*)\\s*;\\s*$");
+    if (std::regex_match(code, simple_case)) return false;
+    const bool optional_semi = (ext == ".py" || ext == ".rb" || ext == ".go" || ext == ".swift" || ext == ".kt");
+    std::map<int, size_t> semis_at_depth;
+    int parens = 0, braces = 0;
+    for (size_t i = 0; i < code.size(); ++i) {
+        char c = code[i];
+        if (c == ''('') ++parens;
+        else if (c == '')'' && parens > 0) --parens;
+        else if (c == ''{'') ++braces;
+        else if (c == ''}'' && braces > 0) --braces;
+        else if (c == '';'' && parens == 0) {
+            if (optional_semi && !health::trim(code.substr(i + 1)).empty()) return true;
+            if (++semis_at_depth[braces] >= 2) return true;
+        }
+    }
+    return false;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    return health::run_card(argc, argv, "measure_legibility", "legibility.facts",
+                            [](const health::Facts& f, health::Report& r) {
+        const size_t max_len = static_cast<size_t>(f.number("max_line_length"));
+        const size_t max_depth = static_cast<size_t>(f.number("max_nesting_depth"));
+        const size_t tab_width = static_cast<size_t>(f.number("tab_width", kDefaultTabWidth));
+        const size_t indent_step = static_cast<size_t>(f.number("indent_step", kDefaultIndentStep));
+        const double w_long = f.number("weight_long_lines");
+        const double w_nest = f.number("weight_deep_nesting");
+        const double w_packed = f.number("weight_packed_statements");
+        if (max_len == 0 || indent_step == 0) {
+            throw std::runtime_error("max_line_length and indent_step must be positive");
+        }
+
+        const auto files = health::scan(f);
+        if (files.empty()) throw std::runtime_error("no files matched roots and extensions");
+
+        size_t long_lines = 0, max_len_seen = 0, deep_lines = 0, max_depth_seen = 0, packed_lines = 0;
+        for (const auto& file : files) {
+            // 1. Line length & packed statements across the file.
+            health::BlockTracker tracker(file.ext);
+            for (size_t i = 0; i < file.lines.size(); ++i) {
+                const std::string& line = file.lines[i];
+                const bool in_literal = tracker.consume(line);
+                if (in_literal) continue;
+                const std::string t = health::trim(line);
+                if (t.empty()) continue;
+                const std::string where = file.rel + ":" + std::to_string(i + 1) + ": ";
+                const size_t cols = line_columns(line, tab_width);
+                if (!has_url(line)) {
+                    max_len_seen = std::max(max_len_seen, cols);
+                    if (cols > max_len) {
+                        ++long_lines;
+                        r.finding(where + "long line (" + std::to_string(cols) + " > " +
+                                  std::to_string(max_len) + "): " + health::excerpt(line));
+                    }
+                }
+                if (health::is_comment(file, t)) continue;
+                const std::string code = health::strip_comment(health::strip_strings(line), file.ext);
+                if (w_packed > 0 && is_packed_statements(code, file.ext)) {
+                    ++packed_lines;
+                    r.finding(where + "packed statements: " + health::excerpt(line));
+                }
+            }
+
+            // 2. Nesting depth measured inside each function (fair across namespaces/classes).
+            for (const auto& fn : health::extract_functions(file)) {
+                const size_t start_idx = fn.start_line > 0 ? fn.start_line - 1 : 0;
+                const size_t end_idx = std::min(fn.end_line, file.lines.size());
+                health::BlockTracker inner(file.ext);
+                if (health::is_indent_lang(file.ext)) {
+                    const size_t base_indent = health::indent_width_of(file.lines[start_idx], tab_width);
+                    int bracket_depth = 0;
+                    for (size_t i = start_idx; i < end_idx; ++i) {
+                        const bool in_lit = inner.consume(file.lines[i]);
+                        const std::string t = health::trim(file.lines[i]);
+                        const std::string code = (in_lit || t.empty() || health::is_comment(file, t))
+                                                     ? ""
+                                                     : health::strip_comment(health::strip_strings(file.lines[i]), file.ext);
+                        if (i > start_idx && !in_lit && !t.empty() && !health::is_comment(file, t) && bracket_depth == 0) {
+                            const size_t ind = health::indent_width_of(file.lines[i], tab_width);
+                            if (ind > base_indent) {
+                                const size_t depth = (ind - base_indent) / indent_step;
+                                const size_t block_depth = depth > 0 ? depth - 1 : 0;  // body itself is depth 0
+                                max_depth_seen = std::max(max_depth_seen, block_depth);
+                                if (block_depth > max_depth) {
+                                    ++deep_lines;
+                                    r.finding(file.rel + ":" + std::to_string(i + 1) + ": nesting depth " +
+                                              std::to_string(block_depth) + " in " + fn.name + "(): " +
+                                              health::excerpt(file.lines[i]));
+                                }
+                            }
+                        }
+                        for (char c : code) {
+                            if (c == ''('' || c == ''['' || c == ''{'') ++bracket_depth;
+                            else if ((c == '')'' || c == '']'' || c == ''}'') && bracket_depth > 0) --bracket_depth;
+                        }
+                    }
+                } else {
+                    int brace_depth = 0;
+                    bool entered = false;
+                    for (size_t i = start_idx; i < end_idx; ++i) {
+                        if (inner.consume(file.lines[i])) continue;
+                        const std::string t = health::trim(file.lines[i]);
+                        if (t.empty() || health::is_comment(file, t)) continue;
+                        const std::string code = health::strip_comment(health::strip_strings(file.lines[i]), file.ext);
+                        int leading_closes = 0;
+                        for (char c : t) {
+                            if (c == ''}'') ++leading_closes;
+                            else break;
+                        }
+                        if (entered) {
+                            const int eff = std::max(0, brace_depth - leading_closes - 1);
+                            const size_t d = static_cast<size_t>(eff);
+                            max_depth_seen = std::max(max_depth_seen, d);
+                            if (d > max_depth) {
+                                ++deep_lines;
+                                r.finding(file.rel + ":" + std::to_string(i + 1) + ": nesting depth " +
+                                          std::to_string(d) + " in " + fn.name + "(): " +
+                                          health::excerpt(file.lines[i]));
+                            }
+                        }
+                        for (char c : code) {
+                            if (c == ''{'') { ++brace_depth; entered = true; }
+                            else if (c == ''}'' && brace_depth > 0) --brace_depth;
+                        }
+                    }
+                }
+            }
+        }
+
+        const size_t lines = health::code_lines(files);
+        const double weighted = static_cast<double>(long_lines) * w_long +
+                                static_cast<double>(deep_lines) * w_nest +
+                                static_cast<double>(packed_lines) * w_packed;
+
+        r.count("legibility_files_scanned", files.size());
+        r.count("legibility_lines_of_code", lines);
+        r.count("long_lines", long_lines);
+        r.count("max_line_length_seen", max_len_seen);
+        r.count("deep_nesting_lines", deep_lines);
+        r.count("max_nesting_depth_seen", max_depth_seen);
+        r.count("packed_statement_lines", packed_lines);
+        r.value("legibility_weighted_density_per_kloc", lines ? weighted * 1000.0 / lines : 0.0);
+        r.value("legibility_score", health::density_score(weighted, lines, f.number("full_score_density"),
+                                                          f.number("zero_score_density")));
+    });
+}
+');
+
+INSERT INTO kb_test_artifacts
+  (template, artifact, method, sort_order, name, location, purpose, format, conventions, skeleton)
+VALUES
+  ('testing',
+   'sdd-legibility-facts',
+   'sdd',
+   35,
+   'Facts for measure_legibility',
+   'tests/sorrel/sdd/facts/legibility.facts',
+   'Scan roots, patterns, scoring parameters and thresholds of measure_legibility.',
+   'Situation: Default block of ''Is key = value'' lines; # comment lines.',
+   'Project-owned once written (never replaced by --update). Paths are relative to repo_root, which is relative to tests/sorrel/sdd. make baseline records the measured score as baseline_<key>.',
+   '# Facts for card measure_legibility (cards/LegibilityCard.cpp): over-long lines,
+# deep nesting inside functions and packed multi-statement lines.
+Situation: Default
+Is repo_root = ../../..
+Is roots = .
+Is extensions = .py .c .cc .cpp .h .hpp .go .rs .java .kt .js .jsx .ts .tsx .rb .php .cs .swift .sh
+Is skip_dirs = .git .hg .svn node_modules vendor build dist target out __pycache__ .venv venv .tox .mypy_cache .pytest_cache coverage
+Is exclude = tests/sorrel/sdd/
+Is max_line_length = 120
+Is max_nesting_depth = 4
+Is tab_width = 4
+Is indent_step = 4
+Is weight_long_lines = 1
+Is weight_deep_nesting = 2
+Is weight_packed_statements = 2
+Is full_score_density = 5
+Is zero_score_density = 80
+Is min_score = 80
+Is weight = 1
+Is max_details = 10
+');
+
+INSERT INTO kb_test_artifacts
+  (template, artifact, method, sort_order, name, location, purpose, format, conventions, skeleton)
+VALUES
+  ('testing',
+   'sdd-health-selftest-card',
+   'sdd',
+   36,
    'Health card measure_health_card_detection',
    'tests/sorrel/sdd/cards/HealthSelfTestCard.cpp',
    'Runs every health card on fixtures with planted findings and on clean fixtures; detection_score and false_positives (weight 0: not part of overall health).',
@@ -2216,15 +3116,69 @@ int main(int argc, char** argv) {
               {"handlers.cpp", std::string("void g() {\n    try { f(); } cat") + "ch (...) {}\n}\n"},
               {"clean.py", std::string("try:\n    f()\nexc") + "ept OSError:\n    pass  # optional cache\n"}},
              {{"silent_handlers", 2}, {"broad_handlers", 1}}},
+            {"cards/ModularityCard", "measure_modularity", "modularity.facts", ".py", {}, {}},
+            {"cards/MaintainabilityCard", "measure_maintainability", "maintainability.facts", ".py", {}, {}},
+            {"cards/LegibilityCard", "measure_legibility", "legibility.facts", ".py .cpp", {}, {}},
         };
         // Source length: one file of max_lines + 7 lines gives exactly 7 excess lines.
-        setenv("SDD_FACTS_FILE", (facts_dir + "/source_length.facts").c_str(), 1);
-        const size_t max_lines = static_cast<size_t>(health::Facts("").number("max_lines"));
-        unsetenv("SDD_FACTS_FILE");
+        auto read_num = [&](const std::string& file, const std::string& key, double fallback = 0) {
+            setenv("SDD_FACTS_FILE", (facts_dir + "/" + file).c_str(), 1);
+            const double v = fallback > 0 ? health::Facts("").number(key, fallback) : health::Facts("").number(key);
+            unsetenv("SDD_FACTS_FILE");
+            return static_cast<size_t>(v);
+        };
+        const size_t max_lines = read_num("source_length.facts", "max_lines");
         std::string long_file;
         for (size_t i = 0; i < max_lines + 7; ++i) long_file += "a = b\n";
         fixtures[2].files = {{"long.py", long_file}, {"short.py", "a = b\n"}};
         fixtures[2].expected = {{"excess_lines", 7}, {"files_over_max_lines", 1}};
+
+        // Modularity: one function exceeding max_function_lines by 5, one exceeding max_parameters by 2.
+        const size_t max_fn_lines = read_num("modularity.facts", "max_function_lines");
+        const size_t max_params = read_num("modularity.facts", "max_parameters");
+        std::string long_fn = "def oversized():\n";
+        for (size_t i = 0; i < max_fn_lines + 4; ++i) long_fn += "    x = " + std::to_string(i) + "\n";
+        std::string params;
+        for (size_t i = 0; i < max_params + 2; ++i) params += (i ? ", " : "") + std::string("p") + std::to_string(i);
+        long_fn += "\ndef wide(" + params + "):\n    return p0\n";
+        fixtures[5].files = {{"mod.py", long_fn},
+                             {"clean.py", "class C:\n    def ok(self, a, b):\n        return a + b\n"}};
+        fixtures[5].expected = {{"functions_over_max_lines", 1}, {"excess_function_lines", 5},
+                                {"functions_over_max_params", 1}};
+
+        // Maintainability: one function exceeding max_complexity by 3 and one repeated duplicate block.
+        const size_t max_cx = read_num("maintainability.facts", "max_complexity");
+        const size_t dup_win = read_num("maintainability.facts", "duplicate_window_lines", 6);
+        std::string cx_fn = "def branchy(v):\n";
+        for (size_t i = 0; i < max_cx + 2; ++i) cx_fn += "    if v == " + std::to_string(i) + ":\n        v += 1\n";
+        cx_fn += "    return v\n";
+        std::string dup_block;
+        for (size_t i = 0; i < dup_win; ++i)
+            dup_block += "    total_value_" + std::to_string(i) + " = compute_step(arg, " + std::to_string(i) + ")\n";
+        fixtures[6].files = {{"maint.py", cx_fn + "\ndef first(arg):\n" + dup_block +
+                                          "\ndef second(arg):\n" + dup_block},
+                             {"clean.py", "def simple(x):\n    return x + 1\n"}};
+        fixtures[6].expected = {{"complex_functions", 1}, {"excess_complexity", 3},
+                                {"duplicate_blocks", 1}, {"duplicate_lines", dup_win}};
+
+        // Legibility: one over-long line, one deeply nested line, two packed-statement lines, plus clean idioms.
+        const size_t max_len = read_num("legibility.facts", "max_line_length");
+        const size_t max_nest = read_num("legibility.facts", "max_nesting_depth");
+        const size_t indent_step = read_num("legibility.facts", "indent_step", 4);
+        std::string deep_fn = "def nested(x):\n";
+        for (size_t d = 0; d <= max_nest; ++d)
+            deep_fn += std::string((d + 1) * indent_step, '' '') + "if x > " + std::to_string(d) + ":\n";
+        deep_fn += std::string((max_nest + 2) * indent_step, '' '') + "return x\n";
+        std::string leg_py = "wide_value = ''" + std::string(max_len + 10, ''a'') + "''\n" + deep_fn +
+                             "def packed():\n    a = 1; b = 2\n    return a + b\n";
+        std::string clean_py = "url = ''https://example.invalid/" + std::string(max_len + 10, ''x'') + "''\n"
+                               "def aligned(a, b):\n    return (\n" +
+                               std::string((max_nest + 3) * indent_step, '' '') + "a + b\n    )\n";
+        std::string leg_cpp = "int f(int x) {\n    int a = 1; int b = 2;\n    switch (x) {\n"
+                              "        case 1: a = 3; break;\n        default: a = 4; break;\n    }\n"
+                              "    return [](int v) { return v + 1; }(a + b);\n}\n";
+        fixtures[7].files = {{"leg.py", leg_py}, {"clean.py", clean_py}, {"leg.cpp", leg_cpp}};
+        fixtures[7].expected = {{"long_lines", 1}, {"deep_nesting_lines", 1}, {"packed_statement_lines", 2}};
 
         const char* tmpdir = std::getenv("TMPDIR");
         std::string tmpl = std::string(tmpdir && *tmpdir ? tmpdir : "/tmp") + "/sdd_selftest_XXXXXX";
@@ -2273,7 +3227,7 @@ VALUES
   ('testing',
    'sdd-health-selftest-facts',
    'sdd',
-   31,
+   37,
    'Facts for measure_health_card_detection',
    'tests/sorrel/sdd/facts/health_selftest.facts',
    'Scan roots, patterns, scoring parameters and thresholds of measure_health_card_detection.',

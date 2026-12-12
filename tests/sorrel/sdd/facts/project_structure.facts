@@ -8,7 +8,7 @@ Is generators = knowledge_base/templates/build_json_templates.py knowledge_base/
 Is templates_dir = knowledge_base/templates
 # Shared tooling in this suite and the artifact it is installed from (artifact:path in this directory).
 Is tooling_source = knowledge_base/templates/testing/artifacts/sdd
-Is tooling_files = card_runner.cpp:card_runner.cpp Makefile:Makefile detect_facts.sh:detect_facts.sh gitignore:.gitignore sdd_health.h:cards/sdd_health.h PlaceholdersCard.cpp:cards/PlaceholdersCard.cpp HardcodedValuesCard.cpp:cards/HardcodedValuesCard.cpp SourceLengthCard.cpp:cards/SourceLengthCard.cpp WeakAssertionsCard.cpp:cards/WeakAssertionsCard.cpp ErrorHandlingCard.cpp:cards/ErrorHandlingCard.cpp HealthSelfTestCard.cpp:cards/HealthSelfTestCard.cpp
+Is tooling_files = card_runner.cpp:card_runner.cpp Makefile:Makefile detect_facts.sh:detect_facts.sh gitignore:.gitignore sdd_health.h:cards/sdd_health.h PlaceholdersCard.cpp:cards/PlaceholdersCard.cpp HardcodedValuesCard.cpp:cards/HardcodedValuesCard.cpp SourceLengthCard.cpp:cards/SourceLengthCard.cpp WeakAssertionsCard.cpp:cards/WeakAssertionsCard.cpp ErrorHandlingCard.cpp:cards/ErrorHandlingCard.cpp ModularityCard.cpp:cards/ModularityCard.cpp MaintainabilityCard.cpp:cards/MaintainabilityCard.cpp LegibilityCard.cpp:cards/LegibilityCard.cpp HealthSelfTestCard.cpp:cards/HealthSelfTestCard.cpp
 Is min_score = 100
 Is max_dependency_violations = 0
 Is min_detection_rate = 100

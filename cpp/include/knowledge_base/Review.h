@@ -17,6 +17,7 @@
 
 #include "knowledge_base/KnowledgeBase.h"
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -51,6 +52,7 @@ struct SddSummary {
     double health = 0;
     std::vector<double> history;     // health of every run, oldest first
     std::vector<std::string> failures;
+    std::map<std::string, double> scores;  // latest run's per-card scores
 };
 
 struct ReviewReport {
@@ -82,10 +84,11 @@ Entry promoteEntry(KnowledgeBase& kb, const std::string& id, const std::string& 
                    int priority = 0);
 // Records that entries were checked and still hold (reviewed_at); content and version are unchanged.
 void markReviewed(KnowledgeBase& kb, const std::vector<std::string>& ids, const std::string& now = "");
+// Appends a lesson to an existing task record (optionally promoting it to a project-scoped suggestion).
+void addTaskLesson(KnowledgeBase& kb, const std::string& taskId, const std::string& lesson, bool promote = false);
 
 // Output.
 std::string formatReview(const ReviewReport& report);
 Json reviewJson(const ReviewReport& report);
-std::string reviewHtml(const ReviewReport& report);  // self-contained page
 
 }  // namespace quanta::kb
